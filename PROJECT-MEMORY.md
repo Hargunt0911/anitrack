@@ -1,0 +1,66 @@
+# AniTrack — Project Memory & Konteks Lintas PC
+
+Dokumen ini menjadi ringkasan konteks proyek **AniTrack (SMKN 4 Malang — Jurusan Animasi)** agar saat berpindah komputer (PC Rumah ↔ PC Sekolah), Antigravity langsung memahami seluruh arsitektur, keputusan desain, dan status fitur tanpa perlu penjelasan ulang.
+
+---
+
+## 1. Informasi Utama Proyek
+- **Repositori GitHub**: `https://github.com/Hargunt0911/anitrack` (branch `main`, deploy otomatis ke GitHub Pages).
+- **Domain Live**: `https://anitrack.republikanimasi.my.id`
+- **APK Android (Download Langsung)**: `https://github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk`
+- **Backend Database**: Supabase (`https://izgcmhsobexicceqklqm.supabase.co`).
+- **Identitas Git Commit**:
+  - `user.name`: `Hargunt0911`
+  - `user.email`: `119555620+Hargunt0911@users.noreply.github.com`
+
+---
+
+## 2. Struktur File Utama
+- **Portal Web (5 Halaman)**:
+  - `index.html` — Halaman Login (persistent 1x login via `localStorage` + RPC `anitrack_login` + tombol *Pasang Aplikasi*).
+  - `admin.html` — Portal **Superadmin & Admin Operasional** (menu terpisah: *Pengingat Pagi WA*, *Balas Otomatis WA + Simulasi Live `cek zahira`*, *Drive & Export*, *Plotting Akun*, dll.).
+  - `pembimbing.html` — Portal **Guru Pembimbing / PJ Sub-Konsentrasi**.
+  - `siswa.html` — Portal **Siswa** (Daily Task gate, Materi, Project Tracker, Project Update + Catatan Revisi per tahapan, Akun Saya).
+  - `pantau.html` — Portal **Orang Tua / Wali** (`?token=...`, hanya baca, memakai RPC aman `anitrack_parent_watch`, diakses lewat tombol `👨‍👩‍👧 Ortu` di tabel/kartu *Project Update*).
+- **Core & PWA**:
+  - `anitrack-core.js` — Engine bersama: autentikasi token sesi `x-anitrack-session`, Dark/Light mode (`color-scheme` + native status bar sync), Mobile UI responsive polish, Mobile Card 1-Tap Editor untuk *Project Update* + *Catatan Revisi per tahapan*, PDF rapor, modal Link Orang Tua, PWA installer.
+  - `manifest.json` & `sw.js` — Dukungan PWA untuk **iPhone (Safari → Share → Tambahkan ke Layar Utama)** dan Android Chrome (Network-First, aman untuk data live Supabase).
+- **Aplikasi Android (`.apk`)**:
+  - `mobile-app/capacitor.config.json` — Membungkus langsung `https://anitrack.republikanimasi.my.id` (update web otomatis tampil di APK tanpa instal ulang; link WA/Drive membuka aplikasi bawaan HP).
+  - `mobile-app/scripts/prepare-assets.mjs` — Membuat ikon aplikasi PNG transparan murni (full-scale 100%, tanpa frame putih/hitam), splash logo 1:1 anti-gepeng, serta ikon notifikasi full-color + siluet status bar dari `logo-anitrack.png`.
+  - `mobile-app/scripts/patch-android.mjs` — Memasang splash XML 1:1 + Android 12+ SplashScreen API, mematikan Force Dark WebView, menambahkan `AniTrackNative` JS bridge (`setTheme`, `setSession`, `clearSession`, `showNotification`, `testNotification`), tombol Back Android, serta `AniTrackNotifWorker.java` (`WorkManager` 15 menit di background dengan header `x-anitrack-session`).
+  - `.github/workflows/build-android-apk.yml` — Auto-build `AniTrack-Android.apk` di GitHub Actions & otomatis publish ke GitHub Releases (mendukung Release Keystore permanen via GitHub Secrets, fallback otomatis ke Debug APK).
+- **WhatsApp Bot Lokal PC Kantor (Tanpa Docker)**:
+  - `wa-bot/index.js` — Baileys WA Bot dengan Web Panel QR lokal (`http://127.0.0.1:3001`), Mode Ekstra Aman Anti-Ban (typing 2–4 dtk, delay acak 25–45 dtk, cooldown 3 mnt / 10 pesan), pengingat pagi 07:00 WIB, dan balas otomatis chat pribadi (`menu`, `siap`, `cek`, `cek <nama>`, `tugas`). Mendukung `SUPABASE_SERVICE_ROLE_KEY` di file lokal `wa-bot/.env` (gitignored).
+  - Helper Windows: `wa-bot/jalankan-wa-bot.bat`, `wa-bot/jalankan-senyap.vbs`, `wa-bot/hentikan-wa-bot.bat`, `wa-bot/pasang-autostart-windows.bat`.
+- **Keamanan Database**:
+  - `supabase-security-hardening.sql` — Auto-hash password Bcrypt (`pgcrypto`), pencabutan izin baca kolom `pin_or_password`, tabel sesi server `app_sessions`, RPC (`anitrack_login`, `anitrack_verify_session`, `anitrack_logout`, `anitrack_parent_watch`), dan Row Level Security (RLS) ketat di semua tabel.
+  - `SECURITY-SETUP.md` — Panduan 3 langkah aktivasi keamanan Supabase, `service_role` untuk WA Bot, dan Release Keystore APK.
+
+---
+
+## 3. Keputusan Desain & Preferensi Pengguna (Wajib Dipertahankan)
+1. **Tanpa Telegram**: Seluruh pengingat & berbagi link **khusus WhatsApp saja** (jangan tambahkan kembali opsi Telegram).
+2. **Bebas Duplikasi Informasi**: Setiap role memiliki tampilan bersih tanpa kartu/KPI dobel.
+3. **Pembagian Role Ketat**:
+   - **Superadmin**: akses penuh termasuk *Manajemen Akun* & *URL Google Apps Script*.
+   - **Admin Operasional** (`app_settings.admin_role_ids`): bisa akses *Drive & Export*, *Pengingat Pagi*, *Balas Otomatis*, *Plotting*, tetapi tidak bisa mengelola akun/GAS URL.
+   - **Pembimbing**: fokus bimbingan, *Project Tracker*, dan *Project Update* (edit sesuai PJ Subkon).
+4. **Prioritas Mobile Smartphone (Android APK & iPhone PWA)**:
+   - Login cukup **1x saja** (tersimpan di `localStorage` + `SharedPreferences` Android).
+   - **Project Update di HP** memakai **Mode Kartu 1-Ketuk** (`None | WIP | Revisi | Done`) dengan **Catatan Revisi khusus per tahapan** (`item_notes` di `proj_checklist_row::<studentId>`) yang langsung muncul tepat di bawah tahapan di HP Siswa, Portal Orang Tua, PDF Rapor, dan WA Bot.
+   - **Ikon Aplikasi Android**: PNG transparan murni penuh 100% (tanpa bingkai putih/kotak adaptive), splash screen rasio 1:1 (anti-gepeng), notifikasi memakai logo AniTrack full-color.
+   - **iPhone**: memakai jalur resmi gratis **PWA Safari (Share → Tambahkan ke Layar Utama)**.
+
+---
+
+## 4. Checklist Status Saat Pindah ke PC Sekolah
+- [x] Website responsif Android/iPhone + PWA (`manifest.json`, `sw.js`).
+- [x] APK Android auto-build di GitHub Actions (ikon transparan penuh, splash 1:1, Dark/Light mode native, login 1x, notifikasi HP background `WorkManager` + logo AniTrack).
+- [x] Project Update Mode Kartu 1-Ketuk + Catatan Revisi khusus per tahapan di semua role.
+- [x] Penghapusan penuh opsi Telegram (hanya WhatsApp).
+- [x] Skrip keamanan `supabase-security-hardening.sql` & dukungan sesi token di Web + APK + WA Bot.
+- [ ] **Aktivasi 1x di Supabase**: Jalankan `supabase-security-hardening.sql` di Supabase Dashboard → SQL Editor → Run.
+- [ ] **Setup WA Bot di PC Sekolah**: `git clone`, `cd wa-bot && npm install --maxsockets=4 --fetch-retries=5`, buat `wa-bot/.env` berisi `SUPABASE_SERVICE_ROLE_KEY`, jalankan setelah SIM selesai warm-up 5–7 hari.
+- [ ] *(Opsional)* Tambahkan 4 GitHub Secrets Release Keystore agar update APK ke depan bisa langsung menimpa tanpa Uninstall.
+- [ ] *(Opsional)* Jika ingin notifikasi HP instan (<1 detik seperti WA, bukan 15 menit via WorkManager), bisa upgrade ke Firebase Cloud Messaging (FCM gratis).
