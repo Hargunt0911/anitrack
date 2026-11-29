@@ -8,7 +8,6 @@ const buildGradlePath = path.join(androidAppDir, 'build.gradle');
 const javaPkgDir = path.join(androidAppDir, 'src', 'main', 'java', 'id', 'sch', 'smkn4malang', 'anitrack');
 const splashCenterSrc = path.join(process.cwd(), 'assets', 'splash-logo-center.png');
 const notifLargeSrc = path.join(process.cwd(), 'assets', 'notif-large-icon.png');
-const notifSmallSrc = path.join(process.cwd(), 'assets', 'notif-small-icon.png');
 const transparentIconsDir = path.join(process.cwd(), 'assets', 'transparent-icons');
 
 // ==================== 0. IKON APLIKASI PNG TRANSPARAN MURNI (HAPUS ADAPTIVE ICON BOX) ====================
@@ -53,9 +52,8 @@ if (fs.existsSync(splashCenterSrc)) {
 if (fs.existsSync(notifLargeSrc)) {
     fs.copyFileSync(notifLargeSrc, path.join(drawableNodpiDir, 'anitrack_notif_large.png'));
 }
-if (fs.existsSync(notifSmallSrc)) {
-    fs.copyFileSync(notifSmallSrc, path.join(drawableNodpiDir, 'ic_stat_anitrack.png'));
-}
+const oldSmallPng = path.join(drawableNodpiDir, 'ic_stat_anitrack.png');
+if (fs.existsSync(oldSmallPng)) fs.unlinkSync(oldSmallPng);
 
 const valuesDir = path.join(resDir, 'values');
 const valuesNightDir = path.join(resDir, 'values-night');
@@ -83,6 +81,36 @@ fs.writeFileSync(
 <resources>
     <color name="anitrack_splash_bg">#0B1120</color>
 </resources>
+`,
+    'utf8'
+);
+
+// Ikon status bar vektor bolong (outline putih tajam gaya WhatsApp: siluet kepala kucing + huruf A)
+fs.writeFileSync(
+    path.join(drawableDir, 'ic_stat_anitrack.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Garis luar siluet kepala kucing AniTrack (bolong transparan di dalam seperti ikon WhatsApp) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8.4,6.2 Q12,5.2 15.6,6.2 L18.8,3.2 L19.6,9.6 C21.2,13.8 18.5,20.5 12,20.5 C5.5,20.5 2.8,13.8 4.4,9.6 L5.2,3.2 Z" />
+    <!-- Huruf A tegas di tengah -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8.8,16.8 L12,9.4 L15.2,16.8 M9.9,14.5 L14.1,14.5" />
+</vector>
 `,
     'utf8'
 );
@@ -251,7 +279,7 @@ public class AniTrackNotifWorker extends Worker {
             NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_anitrack)
                 .setLargeIcon(largeLogo)
-                .setColor(Color.parseColor("#0095FF"))
+                .setColor(Color.parseColor("#DC2626"))
                 .setContentTitle(title != null && !title.isEmpty() ? title : "AniTrack SMKN 4 Malang")
                 .setContentText(body != null ? body : "")
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
