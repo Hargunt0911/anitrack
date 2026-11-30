@@ -1953,11 +1953,122 @@
         openPwaGuideModal();
     }
 
+    let androidApkUpdateInfo = null;
+    let androidApkUpdating = false;
+
+    function renderAndroidApkUpdateCard(info) {
+        if (!info || !info.hasUpdate) return;
+        const verLabel = info.remoteVersionName ? `v${info.remoteVersionName}` : `#${info.remoteVersionCode || ''}`;
+        const localLabel = info.localVersionName ? `v${info.localVersionName}` : '';
+        let card = document.getElementById('anitrackAppUpdateBar');
+        if (!card) {
+            card = document.createElement('div');
+            card.id = 'anitrackAppUpdateBar';
+            card.setAttribute('role', 'status');
+            card.style.cssText = 'position:fixed;left:12px;right:12px;bottom:max(14px,env(safe-area-inset-bottom));max-width:520px;margin:0 auto;z-index:9990;background:linear-gradient(135deg,#0082E6 0%,#1D4ED8 100%);color:#FFFFFF;border-radius:16px;box-shadow:0 16px 38px rgba(15,23,42,0.34);overflow:hidden;border:1px solid rgba(255,255,255,0.22);font-family:inherit;';
+            document.body.appendChild(card);
+        }
+        card.innerHTML = `
+            <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;">
+                <div style="width:36px;height:36px;border-radius:11px;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">⬆️</div>
+                <div style="min-width:0;flex:1;">
+                    <div style="font-size:13px;font-weight:800;line-height:1.25;">Pembaruan AniTrack ${esc(verLabel)} Tersedia</div>
+                    <div id="anitrackApkUpdateSub" style="font-size:11px;opacity:0.9;margin-top:2px;line-height:1.3;">${localLabel ? `Versi terpasang ${esc(localLabel)} • ` : ''}Update langsung tanpa instal ulang &amp; tetap login.</div>
+                </div>
+                <button id="anitrackApkUpdateBtn" type="button" onclick="startAniTrackApkUpdate()" style="background:#FFFFFF;color:#1D4ED8;font-size:12px;font-weight:800;padding:8px 13px;border-radius:10px;border:none;cursor:pointer;white-space:nowrap;flex-shrink:0;box-shadow:0 2px 6px rgba(15,23,42,0.16);">Perbarui</button>
+                <button id="anitrackApkUpdateClose" type="button" onclick="dismissAniTrackApkUpdate()" aria-label="Tutup" style="background:rgba(255,255,255,0.16);color:#FFFFFF;width:28px;height:28px;border-radius:8px;border:none;cursor:pointer;font-size:13px;font-weight:700;flex-shrink:0;display:flex;align-items:center;justify-content:center;">✕</button>
+            </div>
+            <div style="height:3px;width:100%;background:rgba(255,255,255,0.18);">
+                <div id="anitrackApkUpdateBarFill" style="height:100%;width:0%;background:#A5F3FC;transition:width 0.2s ease;"></div>
+            </div>
+        `;
+    }
+
+    function initAndroidInAppUpdater() {
+        if (!global.AniTrackNative || typeof global.AniTrackNative.checkAppUpdate !== 'function') return;
+
+        global.__onAniTrackUpdateCheck = function (rawPayload) {
+            try {
+                const info = typeof rawPayload === 'string' ? JSON.parse(rawPayload) : rawPayload;
+                if (!info || !info.hasUpdate) {
+                    document.getElementById('anitrackAppUpdateBar')?.remove();
+                    return;
+                }
+                let dismissedCode = '';
+                try { dismissedCode = sessionStorage.getItem('anitrack_dismiss_apk_update') || ''; } catch { /* ignore */ }
+                if (dismissedCode && dismissedCode === String(info.remoteVersionCode || '')) return;
+                androidApkUpdateInfo = info;
+                renderAndroidApkUpdateCard(info);
+            } catch { /* ignore */ }
+        };
+
+        global.__onAniTrackUpdateProgress = function (pctRaw) {
+            const pct = Number(pctRaw);
+            const btn = document.getElementById('anitrackApkUpdateBtn');
+            const fill = document.getElementById('anitrackApkUpdateBarFill');
+            const sub = document.getElementById('anitrackApkUpdateSub');
+            const closeBtn = document.getElementById('anitrackApkUpdateClose');
+            if (pct < 0) {
+                androidApkUpdating = false;
+                if (btn) { btn.disabled = false; btn.textContent = 'Coba Lagi'; }
+                if (fill) fill.style.width = '0%';
+                if (closeBtn) closeBtn.style.display = 'flex';
+                if (sub) sub.textContent = 'Mengalihkan unduhan ke browser HP...';
+                showToast('Mengalihkan unduhan pembaruan ke browser...');
+                return;
+            }
+            if (pct >= 100) {
+                androidApkUpdating = false;
+                if (btn) { btn.disabled = false; btn.textContent = 'Pasang'; }
+                if (fill) fill.style.width = '100%';
+                if (closeBtn) closeBtn.style.display = 'flex';
+                if (sub) sub.textContent = 'Selesai diunduh — ketuk "Perbarui / Update" di layar Android.';
+                showToast('Pembaruan siap dipasang — pilih "Perbarui / Update" ✓');
+                return;
+            }
+            if (btn) { btn.disabled = true; btn.textContent = `${Math.max(0, Math.min(99, Math.round(pct)))}%`; }
+            if (fill) fill.style.width = `${Math.max(3, Math.min(99, Math.round(pct)))}%`;
+            if (sub) sub.textContent = `Mengunduh pembaruan aplikasi (${Math.round(pct)}%)...`;
+        };
+
+        global.startAniTrackApkUpdate = function () {
+            if (!androidApkUpdateInfo || androidApkUpdating) return;
+            if (!global.AniTrackNative || typeof global.AniTrackNative.downloadAndInstallUpdate !== 'function') return;
+            androidApkUpdating = true;
+            const btn = document.getElementById('anitrackApkUpdateBtn');
+            const closeBtn = document.getElementById('anitrackApkUpdateClose');
+            if (btn) { btn.disabled = true; btn.textContent = '0%'; }
+            if (closeBtn) closeBtn.style.display = 'none';
+            try {
+                global.AniTrackNative.downloadAndInstallUpdate(androidApkUpdateInfo.apkUrl || '');
+            } catch {
+                androidApkUpdating = false;
+                if (btn) { btn.disabled = false; btn.textContent = 'Perbarui'; }
+                if (closeBtn) closeBtn.style.display = 'flex';
+            }
+        };
+
+        global.dismissAniTrackApkUpdate = function () {
+            if (androidApkUpdating) return;
+            try {
+                if (androidApkUpdateInfo?.remoteVersionCode) {
+                    sessionStorage.setItem('anitrack_dismiss_apk_update', String(androidApkUpdateInfo.remoteVersionCode));
+                }
+            } catch { /* ignore */ }
+            document.getElementById('anitrackAppUpdateBar')?.remove();
+        };
+
+        setTimeout(() => {
+            try { global.AniTrackNative.checkAppUpdate(); } catch { /* ignore */ }
+        }, 1800);
+    }
+
     function initPwaSupport() {
         updatePwaInstallButtons();
         // Sinkronkan sesi login tersimpan ke Android APK agar notifikasi latar belakang tetap aktif
         const curU = getUser();
         if (curU && curU.id) syncNativeAndroidSession(curU);
+        initAndroidInAppUpdater();
         global.addEventListener('beforeinstallprompt', (e) => {
             e.preventDefault();
             deferredPwaPrompt = e;

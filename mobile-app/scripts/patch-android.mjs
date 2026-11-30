@@ -176,7 +176,7 @@ fs.writeFileSync(
 );
 console.log('OK: Splash XML 1:1 & Android 12+ styles.xml terpasang');
 
-// ==================== 2. PATCH AndroidManifest.xml (IZIN POST_NOTIFICATIONS) ====================
+// ==================== 2. PATCH AndroidManifest.xml (POST_NOTIFICATIONS + REQUEST_INSTALL_PACKAGES) & file_paths.xml ====================
 if (fs.existsSync(manifestPath)) {
     let manifest = fs.readFileSync(manifestPath, 'utf8');
     if (!manifest.includes('android.permission.POST_NOTIFICATIONS')) {
@@ -184,10 +184,34 @@ if (fs.existsSync(manifestPath)) {
             '<application',
             '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n\n    <application'
         );
-        fs.writeFileSync(manifestPath, manifest, 'utf8');
-        console.log('OK: POST_NOTIFICATIONS ditambahkan ke AndroidManifest.xml');
     }
+    if (!manifest.includes('android.permission.REQUEST_INSTALL_PACKAGES')) {
+        manifest = manifest.replace(
+            '<application',
+            '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n\n    <application'
+        );
+    }
+    fs.writeFileSync(manifestPath, manifest, 'utf8');
+    console.log('OK: POST_NOTIFICATIONS & REQUEST_INSTALL_PACKAGES terpasang di AndroidManifest.xml');
 }
+
+const xmlResDir = path.join(resDir, 'xml');
+const filePathsXml = path.join(xmlResDir, 'file_paths.xml');
+fs.mkdirSync(xmlResDir, { recursive: true });
+if (fs.existsSync(filePathsXml)) {
+    let fpContent = fs.readFileSync(filePathsXml, 'utf8');
+    if (!fpContent.includes('anitrack_cache')) {
+        fpContent = fpContent.replace('</paths>', '    <cache-path name="anitrack_cache" path="." />\n</paths>');
+        fs.writeFileSync(filePathsXml, fpContent, 'utf8');
+    }
+} else {
+    fs.writeFileSync(
+        filePathsXml,
+        `<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n    <external-path name="my_images" path="." />\n    <cache-path name="anitrack_cache" path="." />\n</paths>\n`,
+        'utf8'
+    );
+}
+console.log('OK: file_paths.xml mendukung cache-path untuk In-App APK Updater');
 
 // ==================== 3. PATCH android/app/build.gradle (WorkManager + Auto versionCode/versionName) ====================
 if (fs.existsSync(buildGradlePath)) {
@@ -614,9 +638,12 @@ const customMainActivity = `package id.sch.smkn4malang.anitrack;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Window;
@@ -626,6 +653,7 @@ import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.work.Constraints;
@@ -634,12 +662,22 @@ import androidx.work.NetworkType;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 import com.getcapacitor.BridgeActivity;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private static final String WORK_NAME = "anitrack_bg_notif_sync";
     private static final int REQ_POST_NOTIF = 4091;
+    private static final String VERSION_JSON_URL = "https://github.com/Hargunt0911/anitrack/releases/latest/download/android-version.json";
+    private static final String DEFAULT_APK_URL = "https://github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk";
+    private volatile boolean isDownloadingUpdate = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -723,6 +761,132 @@ public class MainActivity extends BridgeActivity {
                         );
                     });
                 }
+
+                @JavascriptInterface
+                public long getAppVersionCode() {
+                    return getInstalledVersionCode();
+                }
+
+                @JavascriptInterface
+                public String getAppVersionName() {
+                    return getInstalledVersionName();
+                }
+
+                @JavascriptInterface
+                public void checkAppUpdate() {
+                    new Thread(() -> {
+                        HttpURLConnection conn = null;
+                        try {
+                            long localCode = getInstalledVersionCode();
+                            String localName = getInstalledVersionName();
+                            conn = openUrlWithRedirects(VERSION_JSON_URL, 10000);
+                            int code = conn.getResponseCode();
+                            if (code < 200 || code >= 300) return;
+
+                            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                            StringBuilder sb = new StringBuilder();
+                            String line;
+                            while ((line = br.readLine()) != null) sb.append(line);
+                            br.close();
+
+                            JSONObject remote = new JSONObject(sb.toString());
+                            long remoteCode = remote.optLong("versionCode", 0L);
+                            String remoteName = remote.optString("versionName", "");
+                            String apkUrl = remote.optString("apkUrl", DEFAULT_APK_URL);
+                            if (apkUrl == null || apkUrl.trim().isEmpty()) apkUrl = DEFAULT_APK_URL;
+
+                            JSONObject res = new JSONObject();
+                            res.put("hasUpdate", remoteCode > localCode);
+                            res.put("localVersionCode", localCode);
+                            res.put("localVersionName", localName);
+                            res.put("remoteVersionCode", remoteCode);
+                            res.put("remoteVersionName", remoteName);
+                            res.put("apkUrl", apkUrl);
+
+                            notifyJs("window.__onAniTrackUpdateCheck && window.__onAniTrackUpdateCheck(" + JSONObject.quote(res.toString()) + ");");
+                        } catch (Exception ignored) {
+                        } finally {
+                            if (conn != null) conn.disconnect();
+                        }
+                    }).start();
+                }
+
+                @JavascriptInterface
+                public void downloadAndInstallUpdate(final String rawUrl) {
+                    if (isDownloadingUpdate) return;
+                    isDownloadingUpdate = true;
+                    String candidate = (rawUrl != null && !rawUrl.trim().isEmpty()) ? rawUrl.trim() : DEFAULT_APK_URL;
+                    final String targetUrl = (candidate.startsWith("https://github.com/Hargunt0911/anitrack/")
+                        || candidate.startsWith("https://objects.githubusercontent.com/"))
+                        ? candidate
+                        : DEFAULT_APK_URL;
+
+                    new Thread(() -> {
+                        HttpURLConnection conn = null;
+                        InputStream in = null;
+                        FileOutputStream out = null;
+                        try {
+                            notifyJs("window.__onAniTrackUpdateProgress && window.__onAniTrackUpdateProgress(0);");
+                            conn = openUrlWithRedirects(targetUrl, 25000);
+                            int code = conn.getResponseCode();
+                            if (code < 200 || code >= 300) {
+                                throw new Exception("HTTP " + code);
+                            }
+
+                            long total = conn.getContentLengthLong();
+                            File partFile = new File(getCacheDir(), "anitrack-update.apk.part");
+                            File apkFile = new File(getCacheDir(), "anitrack-update.apk");
+                            if (partFile.exists()) partFile.delete();
+
+                            in = conn.getInputStream();
+                            out = new FileOutputStream(partFile);
+                            byte[] buf = new byte[16384];
+                            long downloaded = 0L;
+                            int lastPct = 0;
+                            long lastNotifyMs = 0L;
+                            int read;
+                            while ((read = in.read(buf)) != -1) {
+                                out.write(buf, 0, read);
+                                downloaded += read;
+                                long nowMs = System.currentTimeMillis();
+                                if (total > 0) {
+                                    int pct = (int) Math.min(99L, (downloaded * 100L) / total);
+                                    if (pct >= lastPct + 3 || nowMs - lastNotifyMs >= 300L) {
+                                        lastPct = pct;
+                                        lastNotifyMs = nowMs;
+                                        notifyJs("window.__onAniTrackUpdateProgress && window.__onAniTrackUpdateProgress(" + pct + ");");
+                                    }
+                                } else if (nowMs - lastNotifyMs >= 450L) {
+                                    lastPct = Math.min(95, lastPct + 5);
+                                    lastNotifyMs = nowMs;
+                                    notifyJs("window.__onAniTrackUpdateProgress && window.__onAniTrackUpdateProgress(" + lastPct + ");");
+                                }
+                            }
+                            out.flush();
+                            out.close();
+                            out = null;
+                            in.close();
+                            in = null;
+
+                            if (apkFile.exists()) apkFile.delete();
+                            if (!partFile.renameTo(apkFile)) {
+                                throw new Exception("Rename failed");
+                            }
+
+                            notifyJs("window.__onAniTrackUpdateProgress && window.__onAniTrackUpdateProgress(100);");
+                            isDownloadingUpdate = false;
+                            launchApkInstaller(apkFile, targetUrl);
+                        } catch (Exception e) {
+                            isDownloadingUpdate = false;
+                            notifyJs("window.__onAniTrackUpdateProgress && window.__onAniTrackUpdateProgress(-1);");
+                            openUrlInBrowser(targetUrl);
+                        } finally {
+                            try { if (out != null) out.close(); } catch (Exception ignored) {}
+                            try { if (in != null) in.close(); } catch (Exception ignored) {}
+                            if (conn != null) conn.disconnect();
+                        }
+                    }).start();
+                }
             }, "AniTrackNative");
         }
 
@@ -736,6 +900,91 @@ public class MainActivity extends BridgeActivity {
                     setEnabled(false);
                     getOnBackPressedDispatcher().onBackPressed();
                 }
+            }
+        });
+    }
+
+    private long getInstalledVersionCode() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                return pi.getLongVersionCode();
+            }
+            return pi.versionCode;
+        } catch (Exception e) {
+            return 1L;
+        }
+    }
+
+    private String getInstalledVersionName() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return pi.versionName != null ? pi.versionName : "1.0.0";
+        } catch (Exception e) {
+            return "1.0.0";
+        }
+    }
+
+    private HttpURLConnection openUrlWithRedirects(String urlStr, int timeoutMs) throws Exception {
+        String current = urlStr;
+        for (int i = 0; i < 6; i++) {
+            URL u = new URL(current);
+            HttpURLConnection conn = (HttpURLConnection) u.openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(timeoutMs);
+            conn.setReadTimeout(timeoutMs);
+            conn.setRequestProperty("User-Agent", "AniTrack-Android");
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                || code == HttpURLConnection.HTTP_MOVED_TEMP
+                || code == HttpURLConnection.HTTP_SEE_OTHER
+                || code == 307
+                || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.isEmpty()) break;
+                current = new URL(u, loc).toString();
+                continue;
+            }
+            return conn;
+        }
+        throw new Exception("Too many redirects");
+    }
+
+    private void notifyJs(final String script) {
+        runOnUiThread(() -> {
+            WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+            if (wv != null) {
+                wv.evaluateJavascript(script, null);
+            }
+        });
+    }
+
+    private void openUrlInBrowser(final String url) {
+        runOnUiThread(() -> {
+            try {
+                Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(browserIntent);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private void launchApkInstaller(final File apkFile, final String fallbackUrl) {
+        runOnUiThread(() -> {
+            try {
+                Uri apkUri = FileProvider.getUriForFile(
+                    MainActivity.this,
+                    getPackageName() + ".fileprovider",
+                    apkFile
+                );
+                Intent intent = new Intent(Intent.ACTION_VIEW);
+                intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+            } catch (Exception e) {
+                openUrlInBrowser(fallbackUrl);
             }
         });
     }

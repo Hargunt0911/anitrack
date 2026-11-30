@@ -87,7 +87,17 @@ jobs:
             ./gradlew assembleDebug
             cp app/build/outputs/apk/debug/app-debug.apk ../dist/AniTrack-Android.apk
           fi
-          ls -lh ../dist/AniTrack-Android.apk
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          cat <<EOF > ../dist/android-version.json
+          {
+            "versionCode": ${VERSION_CODE},
+            "versionName": "${VERSION_NAME}",
+            "apkUrl": "https://github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk",
+            "updatedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          }
+          EOF
+          ls -lh ../dist/AniTrack-Android.apk ../dist/android-version.json
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -104,6 +114,9 @@ jobs:
           body: |
             File APK resmi **AniTrack — SMKN 4 Malang Animasi**.
             - Otomatis memuat versi terbaru dari `https://anitrack.republikanimasi.my.id` (setiap pembaruan web otomatis tampil tanpa perlu instal ulang APK).
+            - Mendukung **Update 1-Ketuk di Dalam Aplikasi** jika ada pembaruan mesin Android.
             - Jika Android meminta izin saat instalasi, pilih **Izinkan dari sumber ini / Tetap instal**.
-          files: mobile-app/dist/AniTrack-Android.apk
+          files: |
+            mobile-app/dist/AniTrack-Android.apk
+            mobile-app/dist/android-version.json
           make_latest: true
