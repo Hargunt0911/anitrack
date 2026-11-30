@@ -674,3 +674,7 @@ END $$;
 
 -- Trigger function tidak perlu bisa dipanggil langsung lewat RPC publik
 REVOKE EXECUTE ON FUNCTION public.anitrack_hash_password_trigger() FROM PUBLIC, anon, authenticated;
+
+-- Pastikan service_role (dipakai WA Bot via sb_secret_ / service_role key) punya hak baca/tulis semua tabel public
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
