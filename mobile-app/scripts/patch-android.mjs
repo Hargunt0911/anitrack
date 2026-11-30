@@ -189,7 +189,7 @@ if (fs.existsSync(manifestPath)) {
     }
 }
 
-// ==================== 3. PATCH android/app/build.gradle (WorkManager) ====================
+// ==================== 3. PATCH android/app/build.gradle (WorkManager + Auto versionCode/versionName) ====================
 if (fs.existsSync(buildGradlePath)) {
     let gradle = fs.readFileSync(buildGradlePath, 'utf8');
     if (!gradle.includes('androidx.work:work-runtime')) {
@@ -197,9 +197,15 @@ if (fs.existsSync(buildGradlePath)) {
             'dependencies {',
             'dependencies {\n    implementation "androidx.work:work-runtime:2.9.0"'
         );
-        fs.writeFileSync(buildGradlePath, gradle, 'utf8');
         console.log('OK: androidx.work:work-runtime:2.9.0 ditambahkan ke build.gradle');
     }
+    const runNum = Math.max(1, Number(process.env.GITHUB_RUN_NUMBER || 1));
+    const nextVersionCode = 100 + runNum;
+    const nextVersionName = `1.0.${runNum}`;
+    gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${nextVersionCode}`);
+    gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${nextVersionName}"`);
+    fs.writeFileSync(buildGradlePath, gradle, 'utf8');
+    console.log(`OK: Versi APK diset otomatis -> versionCode ${nextVersionCode} (v${nextVersionName})`);
 }
 
 // ==================== 4. CREATE AniTrackNotifWorker.java (CEK PERUBAHAN OTOMATIS DI BACKGROUND) ====================
