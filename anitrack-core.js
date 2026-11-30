@@ -535,12 +535,12 @@
     };
 
     const DEFAULT_WA_TEMPLATE = [
-        'Halo *{nama}* ({kelas}),',
-        'Pengingat Project Tracker *AniTrack — SMKN 4 Malang*:',
+        'Selamat pagi *{nama}* ({kelas}) 👋',
+        'Berikut pengingat progres Project *AniTrack — Jurusan Animasi SMKN 4 Malang*:',
         '',
         '{daftar_tugas}',
         '{project_update}',
-        '📌 Segera upload file ke Folder Google Drive Project kamu, lalu lapor selesai di AniTrack.',
+        '📌 Segera unggah progres terbaru kamu ke Folder Google Drive Project (sesuai contoh penamaan), lalu klik *Laporkan Tugas Selesai* di portal AniTrack. Semangat berkarya! 🚀',
         '{pembimbing}',
         '{link_anitrack}'
     ].join('\n');

@@ -186,12 +186,12 @@ async function sendWhatsAppMessage(rawPhone, text, withTyping = true) {
 }
 
 const DEFAULT_WA_TEMPLATE = [
-  'Halo *{nama}* ({kelas}),',
-  'Pengingat Project Tracker *AniTrack — SMKN 4 Malang*:',
+  'Selamat pagi *{nama}* ({kelas}) 👋',
+  'Berikut pengingat progres Project *AniTrack — Jurusan Animasi SMKN 4 Malang*:',
   '',
   '{daftar_tugas}',
   '{project_update}',
-  '📌 Segera upload file (sesuai contoh penamaan) ke Folder Google Drive Project kamu, lalu klik Laporkan Tugas Selesai di AniTrack.',
+  '📌 Segera unggah progres terbaru kamu ke Folder Google Drive Project (sesuai contoh penamaan), lalu klik *Laporkan Tugas Selesai* di portal AniTrack. Semangat berkarya! 🚀',
   '{pembimbing}',
   '{link_anitrack}'
 ].join('\n');
@@ -600,15 +600,18 @@ function buildAutoReplyMenuText(waCfg = {}) {
       .trim();
   }
   return [
-    '🤖 *AniTrack — SMKN 4 Malang (Balas Otomatis)*',
+    '👋 *Halo! Selamat datang di Asisten WhatsApp AniTrack*',
+    '🎬 *Jurusan Animasi — SMKN 4 Malang*',
     '',
-    'Ketik salah satu kata kunci berikut:',
-    '• *cek* — Cek progres & deadline akun kamu (otomatis dari nomor WA terdaftar)',
-    '• *cek <nama/username>* — Cek progres siswa tertentu *(cocok untuk Orang Tua/Wali, contoh: `cek zahira`)*',
-    '• *tugas* — Lihat daftar tugas & deadline terdekat kamu',
-    '• *menu* — Tampilkan daftar perintah ini',
+    'Ketik salah satu kata kunci berikut ya:',
+    '• *CEK* — Cek progres Project Update, Daily Task hari ini, & deadline kamu',
+    '• *CEK <nama>* — Cek progres siswa tertentu *(bisa untuk Orang Tua/Wali, contoh: `cek zahira`)*',
+    '• *TUGAS* atau *DEADLINE* — Lihat daftar tugas & deadline terdekat',
+    '• *SIAP* — Konfirmasi nomor kamu sudah tersimpan',
+    '• *MENU* — Tampilkan panduan ini lagi',
     '',
-    `🌐 Portal Siswa: ${baseUrl}`
+    `🌐 Portal AniTrack: ${baseUrl}`,
+    '_Nomor ini khusus layanan otomatis. Untuk bimbingan/izin, hubungi guru pembimbing masing-masing ya._'
   ].join('\n');
 }
 
@@ -783,8 +786,8 @@ async function handleIncomingAutoReply(msg) {
   if (!rawText || rawText.length > 120) return;
 
   const lower = rawText.toLowerCase().replace(/\s+/g, ' ');
-  const isMenuCmd = /^(menu|bantu|help|info|halo|hai|hi|mulai|start)$/i.test(lower);
-  const isSiapCmd = /^(siap|oke|ok|hadir|tersimpan)$/i.test(lower);
+  const isMenuCmd = /^(menu|bantu|help|info|halo|hallo|hai|hi|mulai|start|p|tes|test|permisi|pagi|siang|sore|malam|selamat\s+(pagi|siang|sore|malam)|as+alamu'?alaikum(\s+wr\.?\s*wb\.?)?|assalam)(\b|!|\?|\.)*$/i.test(lower);
+  const isSiapCmd = /^(siap|oke|ok|hadir|tersimpan|baik|noted|terima\s*kasih|makasih)(\b|!|\.)*$/i.test(lower);
   const cekMatch = lower.match(/^(cek|progres|progress|status|pantau|tugas|deadline)(?:\s+(.+))?$/i);
   if (!isMenuCmd && !isSiapCmd && !cekMatch) return;
 
@@ -807,13 +810,21 @@ async function handleIncomingAutoReply(msg) {
 
     if (isMenuCmd) {
       await sendToJidWithTyping(remoteJid, buildAutoReplyMenuText(waCfg), true);
-      addLog(`[AUTO-REPLY] "${rawText}" -> kirim menu ke ${senderPhone ? formatWaLocal(senderPhone) : remoteJid}`);
+      addLog(`[AUTO-REPLY] "${rawText}" -> kirim menu sambutan ke ${senderPhone ? formatWaLocal(senderPhone) : remoteJid}`);
       return;
     }
 
     if (isSiapCmd) {
-      const siapReply = String(waCfg.autoReplySiapTemplate || '').trim() ||
-        '✅ Terima kasih! Nomor kamu sudah terhubung dengan *AniTrack SMKN 4 Malang*.\n\nKapan saja ingin melihat progres project & deadline, cukup ketik *cek* atau *menu*.';
+      const siapReply = String(waCfg.autoReplySiapTemplate || '').trim() || [
+        '✅ *Siap, terima kasih!* Nomor kamu sudah terhubung dengan *AniTrack Jurusan Animasi SMKN 4 Malang* 🎬',
+        '',
+        'Kapan saja ingin cek progres & deadline tugas, cukup ketik di chat ini:',
+        '• *CEK* — Lihat status Project Update & catatan revisi',
+        '• *DEADLINE* — Lihat daftar tenggat tugas terdekat',
+        '• *MENU* — Lihat panduan semua perintah',
+        '',
+        'Pastikan nomor WA di menu *Akun Saya* portal AniTrack sudah sama dengan nomor ini ya. Semangat berkarya! 🚀'
+      ].join('\n');
       await sendToJidWithTyping(remoteJid, siapReply, true);
       addLog(`[AUTO-REPLY] "${rawText}" -> konfirmasi siap ke ${senderPhone ? formatWaLocal(senderPhone) : remoteJid}`);
       return;

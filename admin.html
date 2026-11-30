@@ -1451,17 +1451,17 @@
 
                                 <div class="space-y-1.5">
                                     <label for="waReplyMenuTemplateInput" class="block text-xs font-extrabold text-[#1E293B]">
-                                        1. Saat diketik <span class="px-1.5 py-0.5 rounded bg-[#EAF4FF] text-[#0082E6] font-mono">menu</span> atau <span class="px-1.5 py-0.5 rounded bg-[#EAF4FF] text-[#0082E6] font-mono">halo</span>
+                                        1. Saat awal chat (<span class="px-1.5 py-0.5 rounded bg-[#EAF4FF] text-[#0082E6] font-mono">assalamualaikum</span>, <span class="px-1.5 py-0.5 rounded bg-[#EAF4FF] text-[#0082E6] font-mono">halo</span>, <span class="px-1.5 py-0.5 rounded bg-[#EAF4FF] text-[#0082E6] font-mono">permisi</span>, <span class="px-1.5 py-0.5 rounded bg-[#EAF4FF] text-[#0082E6] font-mono">menu</span>)
                                     </label>
-                                    <textarea id="waReplyMenuTemplateInput" rows="7"
+                                    <textarea id="waReplyMenuTemplateInput" rows="8"
                                         class="w-full px-3.5 py-2.5 bg-[#FAFBFD] focus:bg-white border border-[#E2E8F0] rounded-xl text-xs leading-relaxed focus:outline-none focus:border-[#0095FF]"></textarea>
                                 </div>
 
                                 <div class="space-y-1.5">
                                     <label for="waReplySiapTemplateInput" class="block text-xs font-extrabold text-[#1E293B]">
-                                        2. Saat siswa ketik <span class="px-1.5 py-0.5 rounded bg-[#E7F9EE] text-[#15803D] font-mono">siap</span> (pertama kali simpan nomor)
+                                        2. Saat siswa ketik <span class="px-1.5 py-0.5 rounded bg-[#E7F9EE] text-[#15803D] font-mono">siap</span> / <span class="px-1.5 py-0.5 rounded bg-[#E7F9EE] text-[#15803D] font-mono">oke</span> (pertama kali simpan nomor)
                                     </label>
-                                    <textarea id="waReplySiapTemplateInput" rows="3"
+                                    <textarea id="waReplySiapTemplateInput" rows="5"
                                         class="w-full px-3.5 py-2.5 bg-[#FAFBFD] focus:bg-white border border-[#E2E8F0] rounded-xl text-xs leading-relaxed focus:outline-none focus:border-[#0095FF]"></textarea>
                                 </div>
 
@@ -1470,10 +1470,10 @@
                                         3. Catatan penutup saat ketik <span class="px-1.5 py-0.5 rounded bg-[#FFF6D6] text-[#B88600] font-mono">cek &lt;nama&gt;</span> (Opsional)
                                     </label>
                                     <input id="waReplyCekFooterInput" type="text"
-                                        placeholder="Contoh: Semangat! Hubungi guru pembimbing jika ada kendala."
+                                        placeholder="Contoh: 💡 Semangat menyelesaikan project! Jika ada revisi, segera koordinasikan dengan Pembimbing."
                                         class="w-full px-3.5 py-2.5 bg-[#FAFBFD] focus:bg-white border border-[#E2E8F0] rounded-xl text-xs focus:outline-none focus:border-[#0095FF]" />
                                     <p class="text-[11px] text-slate-500">
-                                        Otomatis berisi: <strong>Nama &amp; WA Pembimbing</strong>, <strong>Checklist PJ Subkon</strong>, <strong>Daily Task Hari Ini</strong>, &amp; <strong>Daftar Deadline</strong>.
+                                        Otomatis berisi: <strong>Nama &amp; WA Pembimbing</strong>, <strong>Project Update per Tugas Project</strong>, <strong>Daily Task Hari Ini</strong>, &amp; <strong>Daftar Deadline</strong>.
                                     </p>
                                 </div>
                             </div>
@@ -1487,7 +1487,7 @@
                                         <div class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center text-sm shrink-0">💬</div>
                                         <div class="min-w-0">
                                             <div class="text-xs font-extrabold truncate">Simulasi Langsung Chat WA Bot</div>
-                                            <div class="text-[10.5px] text-emerald-200">Coba ketik <strong>cek zahira</strong> di bawah untuk lihat hasil aslinya</div>
+                                            <div class="text-[10.5px] text-emerald-200">Coba ketik <strong>assalamualaikum</strong> atau <strong>cek zahira</strong> di bawah</div>
                                         </div>
                                     </div>
                                 </div>
@@ -1495,9 +1495,10 @@
                                 <!-- Tombol Cepat Tes -->
                                 <div class="bg-[#F0F2F5] px-3.5 py-2 border-b border-black/5 flex flex-wrap items-center gap-1.5">
                                     <span class="text-[10.5px] font-bold text-slate-500">Coba klik:</span>
+                                    <button type="button" onclick="runWaAutoReplySim('assalamualaikum')" class="px-2.5 py-1 rounded-full bg-white hover:bg-[#DCF8C6] border border-[#CBD5E1] text-[11px] font-bold text-[#1E293B] cursor-pointer">assalamualaikum</button>
+                                    <button type="button" onclick="runWaAutoReplySim('siap')" class="px-2.5 py-1 rounded-full bg-white hover:bg-[#DCF8C6] border border-[#CBD5E1] text-[11px] font-bold text-[#1E293B] cursor-pointer">siap</button>
                                     <button type="button" onclick="runWaAutoReplySim('cek zahira')" class="px-2.5 py-1 rounded-full bg-white hover:bg-[#DCF8C6] border border-[#CBD5E1] text-[11px] font-bold text-[#1E293B] cursor-pointer">cek zahira</button>
                                     <button type="button" onclick="runWaAutoReplySim('menu')" class="px-2.5 py-1 rounded-full bg-white hover:bg-[#DCF8C6] border border-[#CBD5E1] text-[11px] font-bold text-[#1E293B] cursor-pointer">menu</button>
-                                    <button type="button" onclick="runWaAutoReplySim('siap')" class="px-2.5 py-1 rounded-full bg-white hover:bg-[#DCF8C6] border border-[#CBD5E1] text-[11px] font-bold text-[#1E293B] cursor-pointer">siap</button>
                                 </div>
 
                                 <!-- Area Chat Gelembung -->
@@ -2790,19 +2791,20 @@
                 const closeEl = document.getElementById('waSimpleClosingInput');
                 if (!introEl || !closeEl) return;
                 const lines = String(tplStr || A.DEFAULT_WA_TEMPLATE).split(/\r?\n/);
-                const introLine = lines.find((l) => l.trim() && !/halo\s+\*?\{nama\}/i.test(l) && !/^\{(daftar_tugas|project_update|pembimbing|link_anitrack)/i.test(l.trim())) || 'Pengingat Project Tracker AniTrack — SMKN 4 Malang:';
-                const closeLine = [...lines].reverse().find((l) => l.trim() && !/halo\s+\*?\{nama\}/i.test(l) && !/^\{(daftar_tugas|project_update|pembimbing|link_anitrack)/i.test(l.trim()) && l !== introLine) || '📌 Segera upload file ke Folder Google Drive Project kamu, lalu klik Laporkan Tugas Selesai di AniTrack.';
+                const isGreetLine = (l) => /^(halo|selamat\s+pagi)\s+\*?\{nama\}/i.test(l.trim());
+                const introLine = lines.find((l) => l.trim() && !isGreetLine(l) && !/^\{(daftar_tugas|project_update|pembimbing|link_anitrack)/i.test(l.trim())) || 'Berikut pengingat progres Project AniTrack — Jurusan Animasi SMKN 4 Malang:';
+                const closeLine = [...lines].reverse().find((l) => l.trim() && !isGreetLine(l) && !/^\{(daftar_tugas|project_update|pembimbing|link_anitrack)/i.test(l.trim()) && l !== introLine) || '📌 Segera unggah progres terbaru kamu ke Folder Google Drive Project (sesuai contoh penamaan), lalu klik *Laporkan Tugas Selesai* di portal AniTrack. Semangat berkarya! 🚀';
                 introEl.value = introLine.replace(/\*/g, '').trim();
                 closeEl.value = closeLine.replace(/^📌\s*/, '').trim();
             }
 
             window.syncSimpleToRawWaTemplate = function () {
-                const intro = (document.getElementById('waSimpleIntroInput')?.value || '').trim() || 'Pengingat Project Tracker AniTrack — SMKN 4 Malang:';
-                const closing = (document.getElementById('waSimpleClosingInput')?.value || '').trim() || 'Segera upload file ke Folder Google Drive Project kamu, lalu lapor selesai di AniTrack.';
+                const intro = (document.getElementById('waSimpleIntroInput')?.value || '').trim() || 'Berikut pengingat progres Project *AniTrack — Jurusan Animasi SMKN 4 Malang*:';
+                const closing = (document.getElementById('waSimpleClosingInput')?.value || '').trim() || 'Segera unggah progres terbaru kamu ke Folder Google Drive Project (sesuai contoh penamaan), lalu klik *Laporkan Tugas Selesai* di portal AniTrack. Semangat berkarya! 🚀';
                 const ta = document.getElementById('waMessageTemplateInput');
                 if (ta) {
                     ta.value = [
-                        'Halo *{nama}* ({kelas}),',
+                        'Selamat pagi *{nama}* ({kelas}) 👋',
                         intro,
                         '',
                         '{daftar_tugas}',
@@ -2843,7 +2845,7 @@
                 const baseUrl = (cfg.appUrl || window.location.origin || 'https://anitrack.republikanimasi.my.id').replace(/\/+$/, '');
                 const lower = rawText.toLowerCase().replace(/\s+/g, ' ');
 
-                if (/^(menu|bantu|help|info|halo|hai|hi|mulai|start)$/i.test(lower)) {
+                if (/^(menu|bantu|help|info|halo|hallo|hai|hi|mulai|start|p|tes|test|permisi|pagi|siang|sore|malam|selamat\s+(pagi|siang|sore|malam)|as+alamu'?alaikum(\s+wr\.?\s*wb\.?)?|assalam)(\b|!|\?|\.)*$/i.test(lower)) {
                     const reply = (cfg.autoReplyMenuTemplate || DEFAULT_WA_REPLY_MENU)
                         .replace(/\{link_anitrack\}/gi, baseUrl)
                         .replace(/^.*\{link_pantau\}.*(\r?\n)?/gim, '')
@@ -2851,7 +2853,7 @@
                     appendBubble(reply, false);
                     return;
                 }
-                if (/^(siap|oke|ok|hadir|tersimpan)$/i.test(lower)) {
+                if (/^(siap|oke|ok|hadir|tersimpan|baik|noted|terima\s*kasih|makasih)(\b|!|\.)*$/i.test(lower)) {
                     appendBubble(cfg.autoReplySiapTemplate || DEFAULT_WA_REPLY_SIAP, false);
                     return;
                 }
@@ -2978,18 +2980,32 @@
             };
 
             const DEFAULT_WA_REPLY_MENU = [
-                '🤖 *AniTrack — SMKN 4 Malang (Balas Otomatis)*',
+                '👋 *Halo! Selamat datang di Asisten WhatsApp AniTrack*',
+                '🎬 *Jurusan Animasi — SMKN 4 Malang*',
                 '',
-                'Ketik salah satu kata kunci berikut:',
-                '• *cek* — Cek progres & deadline akun kamu (otomatis dari nomor WA terdaftar)',
-                '• *cek <nama/username>* — Cek progres siswa tertentu *(cocok untuk Orang Tua/Wali, contoh: `cek zahira`)*',
-                '• *tugas* — Lihat daftar tugas & deadline terdekat kamu',
-                '• *menu* — Tampilkan daftar perintah ini',
+                'Ketik salah satu kata kunci berikut ya:',
+                '• *CEK* — Cek progres Project Update, Daily Task hari ini, & deadline kamu',
+                '• *CEK <nama>* — Cek progres siswa tertentu *(bisa untuk Orang Tua/Wali, contoh: `cek zahira`)*',
+                '• *TUGAS* atau *DEADLINE* — Lihat daftar tugas & deadline terdekat',
+                '• *SIAP* — Konfirmasi nomor kamu sudah tersimpan',
+                '• *MENU* — Tampilkan panduan ini lagi',
                 '',
-                '🌐 Portal Siswa: {link_anitrack}'
+                '🌐 Portal AniTrack: {link_anitrack}',
+                '_Nomor ini khusus layanan otomatis. Untuk bimbingan/izin, hubungi guru pembimbing masing-masing ya._'
             ].join('\n');
 
-            const DEFAULT_WA_REPLY_SIAP = '✅ Terima kasih! Nomor kamu sudah terhubung dengan *AniTrack SMKN 4 Malang*.\n\nKapan saja ingin melihat progres project & deadline, cukup ketik *cek* atau *menu*.';
+            const DEFAULT_WA_REPLY_SIAP = [
+                '✅ *Siap, terima kasih!* Nomor kamu sudah terhubung dengan *AniTrack Jurusan Animasi SMKN 4 Malang* 🎬',
+                '',
+                'Kapan saja ingin cek progres & deadline tugas, cukup ketik di chat ini:',
+                '• *CEK* — Lihat status Project Update & catatan revisi',
+                '• *DEADLINE* — Lihat daftar tenggat tugas terdekat',
+                '• *MENU* — Lihat panduan semua perintah',
+                '',
+                'Pastikan nomor WA di menu *Akun Saya* portal AniTrack sudah sama dengan nomor ini ya. Semangat berkarya! 🚀'
+            ].join('\n');
+
+            const DEFAULT_WA_REPLY_CEK_FOOTER = '💡 Semangat menyelesaikan project! Jika ada revisi atau kendala teknis, segera koordinasikan dengan Guru Pembimbing atau PJ Sub-Konsentrasi ya.';
 
             window.switchNotifSubTab = function (tabKey) {
                 const target = tabKey || 'morning';
@@ -3033,7 +3049,7 @@
                 const enEl = document.getElementById('waAutoReplyEnabled');
                 if (menuEl) menuEl.value = DEFAULT_WA_REPLY_MENU;
                 if (siapEl) siapEl.value = DEFAULT_WA_REPLY_SIAP;
-                if (footEl) footEl.value = '';
+                if (footEl) footEl.value = DEFAULT_WA_REPLY_CEK_FOOTER;
                 if (enEl) enEl.checked = true;
                 A.showToast('Template balas otomatis WA dikembalikan ke default.');
             };
