@@ -592,12 +592,12 @@ function extractIncomingText(msg) {
 
 function buildAutoReplyMenuText(waCfg = {}) {
   const baseUrl = (waCfg.appUrl || APP_URL || 'https://anitrack.republikanimasi.my.id').trim().replace(/\/+$/, '');
-  const pantauUrl = `${baseUrl}/pantau.html`;
   const customTpl = String(waCfg.autoReplyMenuTemplate || '').trim();
   if (customTpl) {
     return customTpl
       .replace(/\{link_anitrack\}/gi, baseUrl)
-      .replace(/\{link_pantau\}/gi, pantauUrl);
+      .replace(/^.*\{link_pantau\}.*(\r?\n)?/gim, '')
+      .trim();
   }
   return [
     '🤖 *AniTrack — SMKN 4 Malang (Balas Otomatis)*',
@@ -608,8 +608,7 @@ function buildAutoReplyMenuText(waCfg = {}) {
     '• *tugas* — Lihat daftar tugas & deadline terdekat kamu',
     '• *menu* — Tampilkan daftar perintah ini',
     '',
-    `🌐 Portal Siswa: ${baseUrl}`,
-    `👨‍👩‍👧 Portal Pantau Ortu: ${pantauUrl}`
+    `🌐 Portal Siswa: ${baseUrl}`
   ].join('\n');
 }
 

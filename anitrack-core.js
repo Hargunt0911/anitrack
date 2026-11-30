@@ -2210,119 +2210,7 @@
         }
     };
 
-    // ==================== 3. LINK PANTAU ORANG TUA (READ-ONLY TOKEN) ====================
-    const PARENT_WATCH_PREFIX = 'parent_watch_v1::';
-    const PARENT_TOKEN_PREFIX = 'parent_token::';
-
-    function generateWatchToken() {
-        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-        let out = '';
-        for (let i = 0; i < 18; i++) out += chars[Math.floor(Math.random() * chars.length)];
-        return out;
-    }
-
-    async function getOrCreateParentWatchToken(student, forceRegenerate = false) {
-        if (!supabase || !student?.id) return null;
-        const watchKey = `${PARENT_WATCH_PREFIX}${student.id}`;
-        let existing = null;
-        try {
-            const { data } = await supabase.from('app_settings').select('value').eq('key', watchKey).maybeSingle();
-            if (data?.value) existing = JSON.parse(data.value);
-        } catch { /* ignore */ }
-
-        if (existing?.token && existing.active !== false && !forceRegenerate) {
-            return existing.token;
-        }
-        if (existing?.token && forceRegenerate) {
-            await supabase.from('app_settings').delete().eq('key', `${PARENT_TOKEN_PREFIX}${existing.token}`);
-        }
-        const token = generateWatchToken();
-        const nowIso = new Date().toISOString();
-        const payload = { token, student_id: student.id, student_name: student.full_name || '', class_name: student.class_name || '', active: true, updated_at: nowIso };
-        const [r1, r2] = await Promise.all([
-            supabase.from('app_settings').upsert({ key: watchKey, value: JSON.stringify(payload), updated_at: nowIso }, { onConflict: 'key' }),
-            supabase.from('app_settings').upsert({ key: `${PARENT_TOKEN_PREFIX}${token}`, value: JSON.stringify({ student_id: student.id, active: true, updated_at: nowIso }), updated_at: nowIso }, { onConflict: 'key' })
-        ]);
-        if (r1.error || r2.error) return null;
-        return token;
-    }
-
-    function getTelegramShareUrl(url = '', text = '') {
-        const base = 'https://t.me/share/url';
-        const q = [];
-        if (url) q.push(`url=${encodeURIComponent(url)}`);
-        if (text) q.push(`text=${encodeURIComponent(text)}`);
-        return q.length ? `${base}?${q.join('&')}` : base;
-    }
-
-    function buildParentWatchUrl(token) {
-        try {
-            const u = new URL('./pantau.html', global.location.href);
-            u.searchParams.set('token', token);
-            return u.toString();
-        } catch {
-            return `https://anitrack.republikanimasi.my.id/pantau.html?token=${encodeURIComponent(token)}`;
-        }
-    }
-
-    async function openParentWatchLinkModal(student, forceRegenerate = false) {
-        if (!student?.id) return;
-        showToast(forceRegenerate ? 'Membuat ulang token link orang tua...' : 'Menyiapkan link pantau orang tua...');
-        const token = await getOrCreateParentWatchToken(student, forceRegenerate);
-        if (!token) { showToast('Gagal membuat link pantau orang tua.'); return; }
-        const watchUrl = buildParentWatchUrl(token);
-        const waText = `Yth. Orang Tua/Wali dari *${student.full_name}* (${student.class_name || 'Animasi SMKN 4 Malang'}),\n\nBerikut tautan resmi untuk memantau progres Project, Timeline, dan Daily Task putra/putri Bapak/Ibu secara real-time di AniTrack (tanpa perlu login):\n${watchUrl}\n\nTerima kasih atas kerja samanya.\n— Jurusan Animasi SMKN 4 Malang`;
-        const waShareUrl = `https://wa.me/?text=${encodeURIComponent(waText)}`;
-
-        let modal = document.getElementById('anitrackParentLinkModal');
-        if (!modal) {
-            modal = document.createElement('div');
-            modal.id = 'anitrackParentLinkModal';
-            modal.className = 'fixed inset-0 z-[84] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4';
-            modal.onclick = (e) => { if (e.target === modal) modal.classList.add('hidden'); };
-            modal.innerHTML = `
-                <div class="relative max-w-lg w-full bg-white rounded-2xl overflow-hidden shadow-2xl border border-[#EDF1F7]">
-                    <div class="px-5 py-4 border-b border-[#EDF1F7] bg-[#F0FDF4] flex items-start justify-between gap-3">
-                        <div class="min-w-0">
-                            <div class="text-[10.5px] font-extrabold uppercase tracking-wider text-[#15803D]">👨‍👩‍👧 Portal Pantau Orang Tua / Wali (Read-Only)</div>
-                            <div id="parentLinkTitle" class="text-sm sm:text-base font-extrabold text-[#1E293B] truncate mt-0.5"></div>
-                        </div>
-                        <button type="button" onclick="document.getElementById('anitrackParentLinkModal').classList.add('hidden')"
-                            class="w-8 h-8 rounded-lg bg-white border border-[#E2E8F0] hover:bg-[#FFF1F5] text-slate-600 hover:text-[#F13B6E] font-bold text-sm cursor-pointer shrink-0">✕</button>
-                    </div>
-                    <div id="parentLinkBody" class="p-5 space-y-4 text-xs"></div>
-                </div>`;
-            document.body.appendChild(modal);
-        }
-        document.getElementById('parentLinkTitle').textContent = `${student.full_name} (${student.class_name || '-'})`;
-        document.getElementById('parentLinkBody').innerHTML = `
-            <p class="text-slate-600 leading-relaxed">Orang tua / wali dapat membuka link ini kapan saja untuk memantau progres project, status Project Update, Timeline Flowchart, dan catatan pembimbing secara <strong>hanya baca (tanpa login)</strong>.</p>
-            <div class="space-y-1.5">
-                <label class="block text-[11px] font-bold text-slate-500">Tautan Khusus Siswa</label>
-                <input id="parentWatchUrlInput" type="text" readonly value="${esc(watchUrl)}" onclick="this.select()"
-                    class="w-full px-3 py-2.5 rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] font-mono text-[11px] text-[#1E293B]" />
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-                <button type="button" onclick="copyTextToClipboard('${esc(watchUrl)}', 'Link pantau orang tua disalin ✓')"
-                    class="px-3.5 py-2 rounded-xl bg-[#0095FF] hover:bg-[#0082E6] text-white font-bold transition cursor-pointer">📋 Salin Link</button>
-                <a href="${esc(waShareUrl)}" target="_blank" rel="noopener noreferrer"
-                    class="px-3.5 py-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold transition">💬 Kirim via WhatsApp</a>
-                <a href="${esc(watchUrl)}" target="_blank" rel="noopener noreferrer"
-                    class="px-3.5 py-2 rounded-xl bg-[#F3F6FB] hover:bg-[#EAF4FF] text-[#1E293B] border border-[#E2E8F0] font-bold transition">👁️ Buka Pratinjau</a>
-            </div>
-            <div class="pt-3 border-t border-[#EDF1F7] flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                <span>Token aman &amp; dapat diganti kapan saja.</span>
-                <button type="button" id="regenParentTokenBtn" class="font-bold text-[#E11D48] hover:underline cursor-pointer">🔄 Buat Ulang Token</button>
-            </div>`;
-        document.getElementById('regenParentTokenBtn').onclick = () => {
-            if (confirm('Buat ulang token link? Link lama tidak akan bisa diakses lagi.')) {
-                openParentWatchLinkModal(student, true);
-            }
-        };
-        modal.classList.remove('hidden');
-    }
-
-    // ==================== 4. PUSAT NOTIFIKASI AKTIVITAS (BELL DROPDOWN) ====================
+    // ==================== 3. PUSAT NOTIFIKASI AKTIVITAS (BELL DROPDOWN) ====================
     let notifCenterState = { roleKey: 'staff', items: [] };
 
     function getNotifSeenTime(roleKey) {
@@ -5871,10 +5759,6 @@
                                                                 class="px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] hover:bg-[#4F46E5] text-[#4F46E5] hover:text-white border border-[#C7D2FE] text-[11px] font-bold transition cursor-pointer">
                                                                 🗺️ Flowchart
                                                             </button>
-                                                            <button type="button" onclick="openStudentParentLink('${s.id}')" title="Buat / Salin Link Pantau Orang Tua (Read-Only)"
-                                                                class="px-2.5 py-1.5 rounded-lg bg-[#FFF6D6] hover:bg-[#F7C200] text-[#9A6F00] hover:text-white border border-[#FDE68A] text-[11px] font-bold transition cursor-pointer">
-                                                                👨‍👩‍👧 Ortu
-                                                            </button>
                                                             <button type="button" onclick="openStudentFeedbackHistory('${s.id}')"
                                                                 class="px-2.5 py-1.5 rounded-lg bg-[#F7FAFF] hover:bg-[#0095FF] text-[#0082E6] hover:text-white border border-[#DCEBFF] text-[11px] font-bold transition cursor-pointer">
                                                                 📜 Log${logsCnt ? ` (${logsCnt})` : ''}
@@ -7030,7 +6914,6 @@
                                                     : ''}
                                                 ${stuCanEdit ? `<button type="button" onclick="editStudentDriveQuick('${s.id}', '${esc(s.full_name)}')" class="px-3 py-2 rounded-xl bg-white border border-[#E2E8F0] text-slate-600 text-xs font-bold cursor-pointer">✎ ${s.project_drive_url ? 'Ubah Drive' : 'Isi Link Drive'}</button>` : ''}
                                                 ${renderWhatsappLink(s.whatsapp_number, true, waText)}
-                                                <button type="button" onclick="openStudentParentLink('${s.id}')" class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#FFF6D6] text-[#9A6F00] text-xs font-bold cursor-pointer">👨‍👩‍👧 Ortu</button>
                                                 <button type="button" onclick="printStudentReportPdf('${s.id}')" class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#E2F5F2] text-[#1D5E55] text-xs font-bold cursor-pointer">🖨️ PDF</button>
                                             </div>
                                         </div>
@@ -7174,8 +7057,6 @@
                                                         : ''}
                                                     ${stuCanEdit ? `<button type="button" onclick="editStudentDriveQuick('${s.id}', '${esc(s.full_name)}')" title="Ubah / Isi Link Drive" class="px-1.5 py-0.5 rounded-md bg-[#F3F6FB] hover:bg-[#E2E8F0] text-slate-500 font-bold leading-tight cursor-pointer">✎</button>` : ''}
                                                     ${renderWhatsappLink(s.whatsapp_number, true, waText)}` : ''}
-                                                    <button type="button" onclick="openStudentParentLink('${s.id}')" title="Buka / Salin Link Portal Pantau Orang Tua"
-                                                        class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-[#FFF6D6] hover:bg-[#F7C200] text-[#9A6F00] hover:text-white font-bold leading-tight transition cursor-pointer">👨‍👩‍👧 Ortu</button>
                                                     <button type="button" onclick="printStudentReportPdf('${s.id}')" title="Cetak PDF Rapor Siswa"
                                                         class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-[#E2F5F2] hover:bg-[#4CB6A7] text-[#1D5E55] hover:text-white font-bold leading-tight transition cursor-pointer">🖨️ PDF</button>
                                                 </div>
@@ -7420,13 +7301,6 @@
             });
         };
 
-        global.openStudentParentLink = function (studentId) {
-            const { studentList = [], allStudentsList = [] } = projectDataCache;
-            const stu = studentList.find((s) => s.id === studentId) || allStudentsList.find((s) => s.id === studentId);
-            if (!stu) { showToast('Data siswa tidak ditemukan.'); return; }
-            openParentWatchLinkModal(stu);
-        };
-
         global.openStaffLeaderboard = function () {
             openLeaderboardModal(projectDataCache.studentList || [], projectDataCache.allTasks || [], projectDataCache.subMap || {});
         };
@@ -7562,8 +7436,6 @@
                                 ${renderWhatsappLink(s.whatsapp_number, true, waMsg)}
                                 <button type="button" onclick="openStudentFlowchart('${s.id}')"
                                     class="px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] hover:bg-[#4F46E5] text-[#4F46E5] hover:text-white text-[11px] font-bold transition cursor-pointer">🗺️ Flowchart</button>
-                                <button type="button" onclick="openStudentParentLink('${s.id}')"
-                                    class="px-2.5 py-1.5 rounded-lg bg-[#FFF6D6] hover:bg-[#F7C200] text-[#9A6F00] hover:text-white text-[11px] font-bold transition cursor-pointer">👨‍👩‍👧 Ortu</button>
                                 ${logsCnt ? `<button type="button" onclick="openStudentFeedbackHistory('${s.id}')" class="px-2.5 py-1.5 rounded-lg bg-[#F7FAFF] hover:bg-[#0095FF] text-[#0082E6] hover:text-white border border-[#DCEBFF] text-[11px] font-bold transition cursor-pointer">📜 (${logsCnt})</button>` : ''}
                                 <button type="button" onclick="printStudentReportPdf('${s.id}')"
                                     class="px-2.5 py-1.5 rounded-lg bg-[#E2F5F2] hover:bg-[#4CB6A7] text-[#1D5E55] hover:text-white text-[11px] font-bold transition cursor-pointer">🖨️ PDF</button>
@@ -8511,7 +8383,7 @@
                             <textarea id="desktopStageNoteTextarea" rows="4"
                                 placeholder="Contoh: Perbaiki timing gerakan tangan di detik 0:08 dan tambahkan audio ambience..."
                                 class="w-full px-3.5 py-2.5 bg-[#FAFBFD] focus:bg-white border border-[#FECDD6] rounded-xl text-sm text-[#1E293B] focus:outline-none focus:border-[#E11D48]">${esc(curNote)}</textarea>
-                            <p class="text-[11px] text-slate-400 mt-1">Catatan ini akan muncul tepat di bawah tahapan <strong>${esc(colName)}</strong> di HP siswa, Portal Orang Tua, &amp; pesan WA.</p>
+                            <p class="text-[11px] text-slate-400 mt-1">Catatan ini akan muncul tepat di bawah tahapan <strong>${esc(colName)}</strong> di HP siswa, PDF Rapor, &amp; pesan WhatsApp.</p>
                         </div>
                         <div class="flex items-center justify-end gap-2">
                             <button type="button" onclick="document.getElementById('anitrackStageNoteModal').classList.add('hidden')"
@@ -9633,10 +9505,6 @@
         isPwaStandalone,
         promptPwaInstall,
         openImageAnnotatorModal,
-        PARENT_WATCH_PREFIX,
-        PARENT_TOKEN_PREFIX,
-        getTelegramShareUrl,
-        openParentWatchLinkModal,
         updateNotificationCenter,
         openLeaderboardModal,
         printStudentCertificatePdf,

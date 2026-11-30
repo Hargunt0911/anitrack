@@ -1693,7 +1693,7 @@
         </nav>
     </div>
 
-    <script src="./anitrack-core.js?v=20261130a"></script>
+    <script src="./anitrack-core.js?v=20261130b"></script>
     <script>
         (function () {
             const A = window.AniTrack;
@@ -2841,13 +2841,13 @@
 
                 const cfg = readWaConfigForm();
                 const baseUrl = (cfg.appUrl || window.location.origin || 'https://anitrack.republikanimasi.my.id').replace(/\/+$/, '');
-                const pantauUrl = `${baseUrl}/pantau.html`;
                 const lower = rawText.toLowerCase().replace(/\s+/g, ' ');
 
                 if (/^(menu|bantu|help|info|halo|hai|hi|mulai|start)$/i.test(lower)) {
                     const reply = (cfg.autoReplyMenuTemplate || DEFAULT_WA_REPLY_MENU)
                         .replace(/\{link_anitrack\}/gi, baseUrl)
-                        .replace(/\{link_pantau\}/gi, pantauUrl);
+                        .replace(/^.*\{link_pantau\}.*(\r?\n)?/gim, '')
+                        .trim();
                     appendBubble(reply, false);
                     return;
                 }
@@ -2986,8 +2986,7 @@
                 '• *tugas* — Lihat daftar tugas & deadline terdekat kamu',
                 '• *menu* — Tampilkan daftar perintah ini',
                 '',
-                '🌐 Portal Siswa: {link_anitrack}',
-                '👨‍👩‍👧 Portal Pantau Ortu: {link_pantau}'
+                '🌐 Portal Siswa: {link_anitrack}'
             ].join('\n');
 
             const DEFAULT_WA_REPLY_SIAP = '✅ Terima kasih! Nomor kamu sudah terhubung dengan *AniTrack SMKN 4 Malang*.\n\nKapan saja ingin melihat progres project & deadline, cukup ketik *cek* atau *menu*.';

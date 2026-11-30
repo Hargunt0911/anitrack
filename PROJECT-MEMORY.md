@@ -16,14 +16,14 @@ Dokumen ini menjadi ringkasan konteks proyek **AniTrack (SMKN 4 Malang — Jurus
 ---
 
 ## 2. Struktur File Utama
-- **Portal Web (5 Halaman)**:
+- **Portal Web (4 Halaman)**:
   - `index.html` — Halaman Login (persistent 1x login via `localStorage` + RPC `anitrack_login` + tombol *Pasang Aplikasi*).
   - `admin.html` — Portal **Superadmin & Admin Operasional** (menu terpisah: *Pengingat Pagi WA*, *Balas Otomatis WA + Simulasi Live `cek zahira`*, *Drive & Export*, *Plotting Akun*, dll.).
   - `pembimbing.html` — Portal **Guru Pembimbing / PJ Sub-Konsentrasi**.
-  - `siswa.html` — Portal **Siswa** (Daily Task gate, Materi, Project Tracker, Project Update + Catatan Revisi per tahapan, Akun Saya).
-  - `pantau.html` — Portal **Orang Tua / Wali** (`?token=...`, hanya baca, memakai RPC aman `anitrack_parent_watch`, diakses lewat tombol `👨‍👩‍👧 Ortu` di tabel/kartu *Project Update*).
+  - `siswa.html` — Portal **Siswa** (Daily Task gate, Materi, Project Tracker, Project Update per Tugas Project + Catatan Revisi per tahapan, Akun Saya).
+  - *(Pemantauan Orang Tua/Wali dilakukan langsung via **WhatsApp Bot** dengan perintah `cek <nama/username>`, halaman `pantau.html` dihapus agar tidak duplikat.)*
 - **Core & PWA**:
-  - `anitrack-core.js` — Engine bersama: autentikasi token sesi `x-anitrack-session`, Dark/Light mode (`color-scheme` + native status bar sync), Mobile UI responsive polish, Mobile Card 1-Tap Editor untuk *Project Update* + *Catatan Revisi per tahapan*, PDF rapor, modal Link Orang Tua, PWA installer.
+  - `anitrack-core.js` — Engine bersama: autentikasi token sesi `x-anitrack-session`, Dark/Light mode (`color-scheme` + native status bar sync), Mobile UI responsive polish, Mobile Card 1-Tap Editor untuk *Project Update* per Tugas Project + *Catatan Revisi per tahapan*, PDF rapor, PWA installer.
   - `manifest.json` & `sw.js` — Dukungan PWA untuk **iPhone (Safari → Share → Tambahkan ke Layar Utama)** dan Android Chrome (Network-First, aman untuk data live Supabase).
 - **Aplikasi Android (`.apk`)**:
   - `mobile-app/capacitor.config.json` — Membungkus langsung `https://anitrack.republikanimasi.my.id` (update web otomatis tampil di APK tanpa instal ulang; link WA/Drive membuka aplikasi bawaan HP).
@@ -48,7 +48,7 @@ Dokumen ini menjadi ringkasan konteks proyek **AniTrack (SMKN 4 Malang — Jurus
    - **Pembimbing**: fokus bimbingan, *Project Tracker*, dan *Project Update* (edit sesuai PJ Subkon).
 4. **Prioritas Mobile Smartphone (Android APK & iPhone PWA)**:
    - Login cukup **1x saja** (tersimpan di `localStorage` + `SharedPreferences` Android).
-   - **Project Update Terpisah per Tugas Project**: Setiap **Tugas Project** dari *Project Tracker* memiliki papan tahapan Project Update, status (`None | WIP | Revisi | Done`), catatan revisi per tahapan, dan Notes PJ Subkon sendiri (disimpan di `proj_checklist_cols.by_task["<taskId>::<subconc>"]` & `proj_checklist_row::<studentId>.by_task["<taskId>"]` dengan fallback data lama). Di HP memakai **Mode Kartu 1-Ketuk**, serta tampil terkelompok per Tugas Project di Portal Siswa, Portal Orang Tua, PDF Rapor, Export Excel, dan WA Bot.
+   - **Project Update Terpisah per Tugas Project**: Setiap **Tugas Project** dari *Project Tracker* memiliki papan tahapan Project Update, status (`None | WIP | Revisi | Done`), catatan revisi per tahapan, dan Notes PJ Subkon sendiri (disimpan di `proj_checklist_cols.by_task["<taskId>::<subconc>"]` & `proj_checklist_row::<studentId>.by_task["<taskId>"]` dengan fallback data lama). Di HP memakai **Mode Kartu 1-Ketuk**, serta tampil terkelompok per Tugas Project di Portal Siswa, PDF Rapor, Export Excel, dan WA Bot (termasuk cek oleh Orang Tua via WA `cek <nama>`).
    - **Ikon Aplikasi Android**: PNG transparan murni penuh 100% (tanpa bingkai putih/kotak adaptive), splash screen rasio 1:1 (anti-gepeng), notifikasi memakai logo AniTrack full-color.
    - **iPhone**: memakai jalur resmi gratis **PWA Safari (Share → Tambahkan ke Layar Utama)**.
 
