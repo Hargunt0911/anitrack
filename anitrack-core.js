@@ -6469,19 +6469,25 @@
             return { eligible, activeTaskId, activeTask };
         }
 
+        function canEditChecklistSubconc(sc) {
+            if (!sc || !SUBCONCS.includes(sc)) return false;
+            return isTrueSuperadmin(currentUser) || myPjSubconcs.includes(sc);
+        }
+
         function renderProjectUpdateView() {
             const container = document.getElementById('projectUpdateContainer');
             if (!container) return;
 
             const { allStudentsList = [], studentList = [], mentorsList = [], allTasks = [], checklistColsMap = {}, checklistRowMap = {}, pjMap = {} } = projectDataCache;
             const mentorMap = Object.fromEntries(mentorsList.map((m) => [m.id, m]));
+            const isSuperStaff = isTrueSuperadmin(currentUser);
             const isAdminStaff = isAnyAdmin(currentUser);
             const poolStudents = (expectedRole === 'superadmin' || isAdminStaff) ? allStudentsList : studentList;
 
             // Tentukan default tab aktif hanya pada pemuatan awal (agar klik "Semua Bimbingan" = '' tidak tertimpa)
             let activeSc = projectChecklistState.subconc;
             if (activeSc === null || activeSc === undefined) {
-                activeSc = (expectedRole === 'superadmin' || myPjSubconcs.length > 0)
+                activeSc = (myPjSubconcs.length > 0 || expectedRole === 'superadmin')
                     ? (myPjSubconcs[0] || SUBCONCS[0])
                     : '';
                 projectChecklistState.subconc = activeSc;
@@ -6491,7 +6497,11 @@
             const isGroup2D = activeSc === '__group_2d';
             const isGroup3D = activeSc === '__group_3d';
             const isUnassignedTab = activeSc === '__unassigned';
-            const canEditActiveSc = isAdminStaff || (isSpecificSc && myPjSubconcs.includes(activeSc));
+            const canEditActiveSc = isSpecificSc && canEditChecklistSubconc(activeSc);
+            const isOwnPjActiveSc = isSpecificSc && myPjSubconcs.includes(activeSc);
+            const canEditAnyInTab = isSpecificSc
+                ? canEditActiveSc
+                : (isSuperStaff || (isGroup2D ? myPjSubconcs.some((sc) => sc.startsWith('2D')) : (isGroup3D ? myPjSubconcs.some((sc) => sc.startsWith('3D')) : myPjSubconcs.length > 0)));
 
             const { eligible: eligibleTasksForTab, activeTaskId, activeTask } = resolveActiveChecklistTask(allTasks, activeSc);
             const activeTaskIdx = eligibleTasksForTab.findIndex((t) => t.id === activeTaskId);
@@ -6612,8 +6622,16 @@
                         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                             <div class="space-y-1">
                                 <div class="flex flex-wrap items-center gap-2">
-                                    <span class="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${canEditActiveSc || isAdminStaff ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#EAF4FF] text-[#0082E6]'}">
-                                        ${canEditActiveSc || isAdminStaff ? '✏️ Mode Edit PJ Sub-Konsentrasi / Admin' : '👁️ Mode Pantau Pembimbing (Diisi oleh PJ Subkon)'}
+                                    <span class="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${canEditActiveSc ? 'bg-[#DCFCE7] text-[#15803D]' : (canEditAnyInTab ? 'bg-[#EAF4FF] text-[#0082E6]' : 'bg-slate-100 text-slate-600')}">
+                                        ${isOwnPjActiveSc
+                                            ? `✏️ Mode Edit PJ ${esc(activeSc)}`
+                                            : (canEditActiveSc
+                                                ? '✏️ Mode Edit Superadmin'
+                                                : (isSpecificSc
+                                                    ? `🔒 Hanya Baca (Khusus PJ ${esc(activeSc)})`
+                                                    : (canEditAnyInTab
+                                                        ? `✏️ Edit Khusus Subkon PJ Anda (${esc(myPjSubconcs.join(', ') || 'Superadmin')})`
+                                                        : '👁️ Mode Pantau (Hanya Bisa Diedit oleh PJ Subkon)')))}
                                     </span>
                                     <span class="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-[#DCEBFF] text-[#0082E6]">Terpisah per Tugas Project</span>
                                     ${isSpecificSc ? `<span class="text-[11px] font-bold text-slate-500">PJ ${esc(activeSc)}: <strong class="text-[#1E293B]">${pjNamesForActiveSc.length ? esc(pjNamesForActiveSc.join(', ')) : 'Belum ditetapkan (atur di Akun & Plotting)'}</strong></span>` : ''}
@@ -6624,7 +6642,7 @@
                                 </p>
                             </div>
                             <div class="hidden md:flex flex-wrap items-center gap-2 shrink-0">
-                                ${(isAdminStaff || myPjSubconcs.length > 0) ? `
+                                ${canEditAnyInTab ? `
                                 <button type="button" onclick="downloadChecklistTemplateXlsx()"
                                     class="px-3.5 py-2 rounded-xl bg-[#EAF4FF] hover:bg-[#0095FF] text-[#0082E6] hover:text-white text-xs font-bold transition cursor-pointer">
                                     📄 Download Format (.xlsx)
@@ -6648,7 +6666,7 @@
                                 <span class="text-slate-400 text-[11px]">Ketuk ▾</span>
                             </summary>
                             <div class="pt-3 flex flex-col gap-2">
-                                ${(isAdminStaff || myPjSubconcs.length > 0) ? `
+                                ${canEditAnyInTab ? `
                                 <button type="button" onclick="downloadChecklistTemplateXlsx()"
                                     class="w-full px-3.5 py-2.5 rounded-xl bg-[#EAF4FF] text-[#0082E6] text-xs font-bold transition cursor-pointer text-center">
                                     📄 Download Format (.xlsx)
@@ -6664,7 +6682,7 @@
                             </div>
                         </details>
 
-                        ${(isAdminStaff || myPjSubconcs.length > 0) ? `
+                        ${canEditAnyInTab ? `
                         <div class="hidden md:flex rounded-xl bg-white/90 border border-[#DCEBFF] px-3.5 py-2.5 flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                             <div class="flex flex-wrap items-center gap-1.5">
                                 <span class="font-extrabold text-[#0082E6]">📋 Format Kolom Excel:</span>
@@ -6848,7 +6866,7 @@
                         const renderMobileStudentCard = (s) => {
                             const rowData = getStuEntry(s);
                             const stuSubconc = s.sub_concentration || '';
-                            const stuCanEdit = isAdminStaff || (stuSubconc && myPjSubconcs.includes(stuSubconc));
+                            const stuCanEdit = canEditChecklistSubconc(stuSubconc);
                             const stuCols = getStuCols(s);
                             const doneCount = stuCols.filter((c) => normalizeChecklistStatus(rowData.items?.[c]) === 'done').length;
                             const wipCount = stuCols.filter((c) => normalizeChecklistStatus(rowData.items?.[c]) === 'wip').length;
@@ -7031,7 +7049,7 @@
                                 globalRowIdx++;
                                 const rowData = getStuEntry(s);
                                 const stuSubconc = s.sub_concentration || '';
-                                const stuCanEdit = isAdminStaff || (stuSubconc && myPjSubconcs.includes(stuSubconc));
+                                const stuCanEdit = canEditChecklistSubconc(stuSubconc);
                                 const stuCols = getStuCols(s);
                                 const stuColsSet = new Set(stuCols);
                                 const doneCount = stuCols.filter((c) => normalizeChecklistStatus(rowData.items?.[c]) === 'done').length;
@@ -8106,7 +8124,14 @@
             }
         };
 
+        function requireCanEditChecklistSubconc(subconc, actionLabel = 'mengubah Project Update') {
+            if (canEditChecklistSubconc(subconc)) return true;
+            showToast(`Akses ditolak: hanya PJ ${subconc || 'Sub-Konsentrasi terkait'} yang dapat ${actionLabel}.`);
+            return false;
+        }
+
         global.renameChecklistColumn = async function (subconc, idx) {
+            if (!requireCanEditChecklistSubconc(subconc, 'mengubah nama tahapan')) return;
             const { activeTaskId, activeTask } = resolveActiveChecklistTask(projectDataCache.allTasks || [], subconc || projectChecklistState.subconc || '');
             const cur = [...getChecklistColsForTask(projectDataCache.checklistColsMap || {}, subconc, activeTaskId)];
             const oldName = cur[idx];
@@ -8166,6 +8191,7 @@
         };
 
         global.moveChecklistColumn = async function (subconc, idx, delta) {
+            if (!requireCanEditChecklistSubconc(subconc, 'mengurutkan tahapan')) return;
             const { activeTaskId } = resolveActiveChecklistTask(projectDataCache.allTasks || [], subconc || projectChecklistState.subconc || '');
             const cur = [...getChecklistColsForTask(projectDataCache.checklistColsMap || {}, subconc, activeTaskId)];
             const targetIdx = idx + delta;
@@ -8180,6 +8206,7 @@
         };
 
         global.addChecklistColumn = async function (subconc) {
+            if (!requireCanEditChecklistSubconc(subconc, 'menambah tahapan')) return;
             const inp = document.getElementById('newChecklistColInput');
             const name = (inp?.value || '').trim();
             if (!name || !subconc) { showToast('Tuliskan nama tahapan terlebih dahulu.'); return; }
@@ -8199,6 +8226,7 @@
         };
 
         global.removeChecklistColumn = async function (subconc, idx) {
+            if (!requireCanEditChecklistSubconc(subconc, 'menghapus tahapan')) return;
             const { activeTaskId, activeTask } = resolveActiveChecklistTask(projectDataCache.allTasks || [], subconc || projectChecklistState.subconc || '');
             const cur = [...getChecklistColsForTask(projectDataCache.checklistColsMap || {}, subconc, activeTaskId)];
             const colName = cur[idx];
@@ -8215,6 +8243,7 @@
 
         global.copyChecklistColsFromAnotherTask = async function (subconc, targetTaskId) {
             if (!subconc || !targetTaskId) return;
+            if (!requireCanEditChecklistSubconc(subconc, 'menyalin tahapan')) return;
             const eligible = getEligibleTasksForChecklistTab(projectDataCache.allTasks || [], subconc).filter((t) => t.id !== targetTaskId);
             if (!eligible.length) {
                 showToast('Belum ada tugas project lain untuk disalin tahapannya.');
@@ -8248,13 +8277,14 @@
         global.updateChecklistCell = async function (studentId, encodedCol, newVal, selectEl) {
             const colName = decodeURIComponent(encodedCol || '');
             if (!studentId || !colName) return;
+            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
+            if (!requireCanEditChecklistSubconc(stu?.sub_concentration || '', 'mengubah status tahapan')) return;
             const { eligible, activeTaskId } = resolveActiveChecklistTask(projectDataCache.allTasks || [], projectChecklistState.subconc || '');
             const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
             const normVal = normalizeChecklistStatus(newVal);
             const stOpt = CHECKLIST_STATUS_OPTIONS.find((o) => o.value === normVal) || CHECKLIST_STATUS_OPTIONS[0];
             const rowMap = projectDataCache.checklistRowMap || {};
             const existing = rowMap[studentId] || { student_id: studentId, items: {}, item_notes: {}, notes: '', by_task: {} };
-            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
             const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId));
             const curEntry = getChecklistEntryForTask(existing, activeTaskId, allowLegacy);
             const nextItems = { ...(curEntry.items || {}), [colName]: normVal };
@@ -8309,12 +8339,13 @@
             const colName = decodeURIComponent(encodedCol || '');
             const inp = document.getElementById(inputId);
             if (!studentId || !colName || !inp) return;
+            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
+            if (!requireCanEditChecklistSubconc(stu?.sub_concentration || '', 'menyimpan catatan revisi')) return;
             const { eligible, activeTaskId } = resolveActiveChecklistTask(projectDataCache.allTasks || [], projectChecklistState.subconc || '');
             const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
             const noteText = inp.value.trim();
             const rowMap = projectDataCache.checklistRowMap || {};
             const existing = rowMap[studentId] || { student_id: studentId, items: {}, item_notes: {}, notes: '', by_task: {} };
-            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
             const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId));
             const curEntry = getChecklistEntryForTask(existing, activeTaskId, allowLegacy);
             const nextItemNotes = { ...(curEntry.item_notes || {}) };
@@ -8350,9 +8381,10 @@
         global.openChecklistStageNoteModal = function (studentId, encodedCol) {
             const colName = decodeURIComponent(encodedCol || '');
             if (!studentId || !colName) return;
+            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
+            if (!requireCanEditChecklistSubconc(stu?.sub_concentration || '', 'mengisi catatan revisi')) return;
             const { eligible, activeTaskId, activeTask } = resolveActiveChecklistTask(projectDataCache.allTasks || [], projectChecklistState.subconc || '');
             const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
-            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
             const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId));
             const rowData = getChecklistEntryForTask((projectDataCache.checklistRowMap || {})[studentId], activeTaskId, allowLegacy);
             const curNote = String(rowData.item_notes?.[colName] || '').trim();
@@ -8404,9 +8436,10 @@
 
         global.markAllChecklistDone = async function (studentId) {
             if (!studentId) return;
+            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
+            if (!requireCanEditChecklistSubconc(stu?.sub_concentration || '', 'menandai semua tahapan Done')) return;
             const { eligible, activeTaskId, activeTask } = resolveActiveChecklistTask(projectDataCache.allTasks || [], projectChecklistState.subconc || '');
             const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
-            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
             const stuCols = getChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId);
             const taskLabel = activeTask ? ` pada tugas "${activeTask.title}"` : '';
             if (!confirm(`Tandai semua ${stuCols.length} tahapan milik ${stu?.full_name || 'siswa ini'}${taskLabel} menjadi DONE?`)) return;
@@ -8442,12 +8475,13 @@
         global.saveChecklistNote = async function (studentId, btn, customInputId) {
             const inp = document.getElementById(customInputId || `ckNote_${studentId}`);
             if (!inp) return;
+            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
+            if (!requireCanEditChecklistSubconc(stu?.sub_concentration || '', 'menyimpan Notes PJ Subkon')) return;
             const { eligible, activeTaskId } = resolveActiveChecklistTask(projectDataCache.allTasks || [], projectChecklistState.subconc || '');
             const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
             const noteText = inp.value.trim();
             const rowMap = projectDataCache.checklistRowMap || {};
             const existing = rowMap[studentId] || { student_id: studentId, items: {}, item_notes: {}, notes: '', by_task: {} };
-            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
             const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId));
             const curEntry = getChecklistEntryForTask(existing, activeTaskId, allowLegacy);
             const nowIso = new Date().toISOString();
@@ -8475,6 +8509,7 @@
 
         global.editStudentDriveQuick = async function (studentId, studentName) {
             const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
+            if (!requireCanEditChecklistSubconc(stu?.sub_concentration || '', 'mengubah Link Drive siswa')) return;
             const cur = stu?.project_drive_url || '';
             const next = prompt(`Masukkan Link Folder Google Drive Project untuk ${studentName}:`, cur);
             if (next === null) return;
@@ -8561,8 +8596,13 @@
             const statusText = Object.fromEntries(CHECKLIST_STATUS_OPTIONS.map((o) => [o.value, o.label]));
             const wb = global.XLSX.utils.book_new();
             const { subconcsToBuild, getSourceStudentsForSubconc, activeTaskId, activeTask, activeTaskIdx, scopeSlug } = buildChecklistExportMeta();
+            const editableSubconcs = subconcsToBuild.filter((sc) => canEditChecklistSubconc(sc));
+            if (!editableSubconcs.length) {
+                showToast('Anda hanya dapat mengunduh template edit untuk Sub-Konsentrasi yang Anda pegang sebagai PJ.');
+                return;
+            }
 
-            subconcsToBuild.forEach((sc) => {
+            editableSubconcs.forEach((sc) => {
                 const cols = getChecklistColsForTask(checklistColsMap, sc, activeTaskId);
                 const scStudents = getSourceStudentsForSubconc(sc);
                 let rows = [];
@@ -8681,7 +8721,7 @@
                         if (!rawName && !rawUser) continue;
                         const stu = (rawUser && byUser[rawUser]) || (rawName && byName[rawName.toLowerCase()]);
                         if (!stu) continue;
-                        if (!isAdminStaff && (!stu.sub_concentration || !myPjSubconcs.includes(stu.sub_concentration))) continue;
+                        if (!canEditChecklistSubconc(stu.sub_concentration || '')) continue;
 
                         const driveVal = driveIdx >= 0 ? String(row[driveIdx] || '').trim() : '';
                         const noteVal = notesIdx >= 0 ? String(row[notesIdx] || '').trim() : '';
