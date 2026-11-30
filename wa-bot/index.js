@@ -111,13 +111,18 @@ function parseYmdToUtcMs(ymd) {
   return Date.UTC(parts[0], parts[1] - 1, parts[2]);
 }
 
+function buildSupabaseHeaders(extra = {}) {
+  const headers = { apikey: SUPABASE_ANON_KEY, ...extra };
+  // Kunci format baru (sb_secret_ / sb_publishable_) bukan JWT sehingga tidak dikirim di Authorization Bearer.
+  if (SUPABASE_ANON_KEY && !SUPABASE_ANON_KEY.startsWith('sb_')) {
+    headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
+  }
+  return headers;
+}
+
 async function fetchSupabase(endpoint) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${endpoint}`, {
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      Accept: 'application/json'
-    }
+    headers: buildSupabaseHeaders({ Accept: 'application/json' })
   });
   if (!res.ok) {
     throw new Error(`Supabase GET ${endpoint} gagal (${res.status}): ${await res.text()}`);
@@ -150,12 +155,10 @@ async function insertWaLog(entry) {
   try {
     await fetch(`${SUPABASE_URL}/rest/v1/wa_notification_logs`, {
       method: 'POST',
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      headers: buildSupabaseHeaders({
         'Content-Type': 'application/json',
         Prefer: 'return=minimal'
-      },
+      }),
       body: JSON.stringify(entry)
     });
   } catch (err) {
