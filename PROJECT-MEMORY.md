@@ -48,7 +48,7 @@ Dokumen ini menjadi ringkasan konteks proyek **AniTrack (SMKN 4 Malang — Jurus
    - **Pembimbing**: fokus bimbingan, *Project Tracker*, dan *Project Update* (edit sesuai PJ Subkon).
 4. **Prioritas Mobile Smartphone (Android APK & iPhone PWA)**:
    - Login cukup **1x saja** (tersimpan di `localStorage` + `SharedPreferences` Android).
-   - **Project Update di HP** memakai **Mode Kartu 1-Ketuk** (`None | WIP | Revisi | Done`) dengan **Catatan Revisi khusus per tahapan** (`item_notes` di `proj_checklist_row::<studentId>`) yang langsung muncul tepat di bawah tahapan di HP Siswa, Portal Orang Tua, PDF Rapor, dan WA Bot.
+   - **Project Update Terpisah per Tugas Project**: Setiap **Tugas Project** dari *Project Tracker* memiliki papan tahapan Project Update, status (`None | WIP | Revisi | Done`), catatan revisi per tahapan, dan Notes PJ Subkon sendiri (disimpan di `proj_checklist_cols.by_task["<taskId>::<subconc>"]` & `proj_checklist_row::<studentId>.by_task["<taskId>"]` dengan fallback data lama). Di HP memakai **Mode Kartu 1-Ketuk**, serta tampil terkelompok per Tugas Project di Portal Siswa, Portal Orang Tua, PDF Rapor, Export Excel, dan WA Bot.
    - **Ikon Aplikasi Android**: PNG transparan murni penuh 100% (tanpa bingkai putih/kotak adaptive), splash screen rasio 1:1 (anti-gepeng), notifikasi memakai logo AniTrack full-color.
    - **iPhone**: memakai jalur resmi gratis **PWA Safari (Share → Tambahkan ke Layar Utama)**.
 

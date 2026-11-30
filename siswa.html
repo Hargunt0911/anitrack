@@ -1181,7 +1181,7 @@
         </nav>
     </div>
 
-    <script src="./anitrack-core.js?v=20261128f"></script>
+    <script src="./anitrack-core.js?v=20261130a"></script>
     <script>
             (function () {
                 const A = window.AniTrack;
@@ -2539,33 +2539,45 @@
                         </div>
                     </div>`;
 
-                    // Render ringkasan Project Update di Dashboard Siswa (Home) & halaman menu tersendiri (#tab-project-update)
+                    // Render ringkasan Project Update di Dashboard Siswa (Home) & halaman menu tersendiri (#tab-project-update) — terkelompok per Tugas Project
                     (() => {
-                        const doneCk = myChecklistCols.filter((c) => A.normalizeChecklistStatus(myChecklistData.items?.[c]) === 'done').length;
-                        const wipCk = myChecklistCols.filter((c) => A.normalizeChecklistStatus(myChecklistData.items?.[c]) === 'wip').length;
-                        const revCk = myChecklistCols.filter((c) => A.normalizeChecklistStatus(myChecklistData.items?.[c]) === 'revisi').length;
-                        const noneCk = myChecklistCols.length - doneCk - wipCk - revCk;
-                        const ckPct = myChecklistCols.length ? Math.round((doneCk / myChecklistCols.length) * 100) : 0;
+                        const ckSummary = A.getStudentProjectUpdateGroups(currentUser, myTasks, checklistColsMap, myChecklistData);
+                        const doneCk = ckSummary.totalDone;
+                        const wipCk = ckSummary.totalWip;
+                        const revCk = ckSummary.totalRevisi;
+                        const noneCk = ckSummary.totalNone;
+                        const totalCk = ckSummary.totalStages;
+                        const ckPct = ckSummary.overallPct;
                         const scLabel = currentUser.sub_concentration || 'Sub-Konsentrasi Belum Diatur';
 
                         const elDashCkPct = document.getElementById('stuDashCkPct');
                         const elDashCkMeta = document.getElementById('stuDashCkMeta');
                         if (elDashCkPct) elDashCkPct.textContent = `${ckPct}%`;
-                        if (elDashCkMeta) elDashCkMeta.textContent = `${doneCk}/${myChecklistCols.length} Done${revCk ? ` • ${revCk} Revisi` : (wipCk ? ` • ${wipCk} WIP` : '')}`;
+                        if (elDashCkMeta) elDashCkMeta.textContent = `${doneCk}/${totalCk} Done${revCk ? ` • ${revCk} Revisi` : (wipCk ? ` • ${wipCk} WIP` : '')}`;
 
-                        // Di Dashboard tampilkan hanya jika ada catatan penting PJ Subkon atau revisi (detail lengkap ada di menu Project Update agar tidak dobel)
+                        // Di Dashboard tampilkan hanya jika ada catatan penting PJ Subkon atau revisi di salah satu Tugas Project
                         const dashCkEl = document.getElementById('dashboardProjectUpdateCard');
                         if (dashCkEl) {
-                            const revStagesWithNotes = myChecklistCols
-                                .filter((c) => A.normalizeChecklistStatus(myChecklistData.items?.[c]) === 'revisi' || String(myChecklistData.item_notes?.[c] || '').trim())
-                                .map((c) => {
-                                    const sn = String(myChecklistData.item_notes?.[c] || '').trim();
-                                    return sn ? `${c}: ${sn}` : c;
+                            const revStagesWithNotes = [];
+                            const generalNotes = [];
+                            ckSummary.groups.forEach((grp) => {
+                                grp.cols.forEach((c) => {
+                                    const st = A.normalizeChecklistStatus(grp.entry.items?.[c]);
+                                    const sn = String(grp.entry.item_notes?.[c] || '').trim();
+                                    if (st === 'revisi' || sn) {
+                                        const prefix = ckSummary.groups.length > 1 ? `[${grp.title}] ` : '';
+                                        revStagesWithNotes.push(sn ? `${prefix}${c}: ${sn}` : `${prefix}${c}`);
+                                    }
                                 });
-                            if (myChecklistData.notes || revCk > 0 || revStagesWithNotes.length > 0) {
+                                if (grp.entry.notes && String(grp.entry.notes).trim()) {
+                                    const prefix = ckSummary.groups.length > 1 ? `[${grp.title}] ` : '';
+                                    generalNotes.push(`${prefix}${String(grp.entry.notes).trim()}`);
+                                }
+                            });
+                            if (generalNotes.length > 0 || revCk > 0 || revStagesWithNotes.length > 0) {
                                 const previewDesc = revStagesWithNotes.length
                                     ? revStagesWithNotes.slice(0, 2).join(' • ')
-                                    : (myChecklistData.notes || 'Segera buka menu Project Update untuk melihat rincian tahapan yang perlu diperbaiki.');
+                                    : (generalNotes[0] || 'Segera buka menu Project Update untuk melihat rincian tahapan yang perlu diperbaiki.');
                                 dashCkEl.classList.remove('hidden');
                                 dashCkEl.innerHTML = `
                                 <div onclick="switchTab('project-update')" class="rounded-2xl ${revCk > 0 ? 'bg-[#FFF5F7] border-[#FECDD6] border-l-[#E11D48]' : 'bg-[#FFFDF5] border-[#FDE68A] border-l-[#D97706]'} border border-l-4 shadow-card px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:opacity-95 transition">
@@ -2591,10 +2603,10 @@
                                 <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                                     <div class="space-y-1.5">
                                         <span class="inline-block text-[10.5px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/20">
-                                            📊 PROJECT UPDATE • ${A.esc(scLabel.toUpperCase())}
+                                            📊 PROJECT UPDATE • ${A.esc(scLabel.toUpperCase())} • ${ckSummary.groups.length} TUGAS PROJECT
                                         </span>
                                         <h2 class="text-xl sm:text-2xl font-extrabold">Status Tahapan Produksi Saya</h2>
-                                        <p class="text-xs sm:text-sm text-white/90">Pantau status tiap tahapan (<strong>None / WIP / Revisi / Done</strong>) dan catatan resmi dari Guru PJ Sub-Konsentrasi.</p>
+                                        <p class="text-xs sm:text-sm text-white/90">Pantau status tiap tahapan (<strong>None / WIP / Revisi / Done</strong>) dan catatan revisi resmi dari Guru PJ Sub-Konsentrasi untuk setiap Tugas Project.</p>
                                         <div class="flex flex-wrap items-center gap-2 pt-1">
                                             ${savedDriveUrl ? `<a href="${A.esc(savedDriveUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-[#0082E6] hover:bg-[#EAF4FF] text-[11px] font-extrabold shadow-xs transition">📁 Buka Folder Drive ↗</a>` : ''}
                                             <button type="button" onclick="switchTab('projects')"
@@ -2609,13 +2621,13 @@
                                     </div>
                                     <div class="w-full lg:w-72 bg-white/15 border border-white/20 rounded-2xl p-4 space-y-2 shrink-0 num-tabular">
                                         <div class="flex items-center justify-between text-xs font-bold">
-                                            <span>Progres Tahapan</span>
+                                            <span>Total Progres Tahapan</span>
                                             <span class="text-lg font-extrabold text-[#FFF6D6]">${ckPct}%</span>
                                         </div>
                                         <div class="w-full h-2.5 rounded-full bg-white/25 overflow-hidden">
                                             <div class="h-full rounded-full transition-all duration-500" style="width:${ckPct}%;background:#4CAF50;"></div>
                                         </div>
-                                        <div class="text-[11px] text-white/90">${doneCk} dari ${myChecklistCols.length} tahapan selesai (Done)</div>
+                                        <div class="text-[11px] text-white/90">${doneCk} dari ${totalCk} tahapan selesai (Done)</div>
                                     </div>
                                 </div>
                                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 num-tabular">
@@ -2638,34 +2650,46 @@
                                 </div>
                             </div>
 
-                            ${myChecklistData.notes ? `
-                            <div class="bg-[#FFFDF5] border-2 border-[#FDE68A] rounded-2xl shadow-card p-4 sm:p-5 space-y-1">
-                                <div class="text-xs font-extrabold uppercase tracking-wider text-[#B45309]">📝 Notes dari Guru PJ Sub-Konsentrasi</div>
-                                <p class="text-sm font-semibold text-[#78350F] leading-relaxed">${A.esc(myChecklistData.notes)}</p>
-                                ${myChecklistData.updated_at ? `<div class="text-[11px] font-mono text-[#B45309]/80 pt-1">Diperbarui oleh ${A.esc(myChecklistData.updated_by || 'PJ Subkon')} • ${A.esc(A.formatDateTime(myChecklistData.updated_at))}</div>` : ''}
-                            </div>` : ''}
-
+                            ${ckSummary.groups.map((grp, gIdx) => `
                             <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card overflow-hidden">
-                                <div class="px-5 py-4 border-b border-[#EDF1F7] bg-[#F7FAFF] flex flex-wrap items-center justify-between gap-2">
-                                    <div>
-                                        <h3 class="text-sm sm:text-base font-extrabold text-[#1E293B]">Rincian Status Tiap Tahapan</h3>
-                                        <p class="text-[11px] text-slate-500">Status diperbarui langsung oleh Guru PJ Subkon &amp; otomatis tersinkron ke pengingat WhatsApp.</p>
+                                <div class="px-5 py-4 border-b border-[#EDF1F7] bg-[#F7FAFF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div class="min-w-0 space-y-1">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            ${grp.pipeline_stage ? `<span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#E2F5F2] text-[#1D5E55]">${A.esc(grp.pipeline_stage)}</span>` : ''}
+                                            ${grp.due_date ? `<span class="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#FFF6D6] text-[#9A6F00]">📅 Deadline: ${A.esc(A.formatDateOnly(grp.due_date))}</span>` : ''}
+                                            ${grp.revCount > 0 ? `<span class="text-[10.5px] font-extrabold px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#E11D48]">🔴 ${grp.revCount} Revisi</span>` : ''}
+                                        </div>
+                                        <h3 class="text-sm sm:text-base font-extrabold text-[#1E293B]">${gIdx + 1}. ${A.esc(grp.title)}</h3>
+                                        ${grp.entry.updated_at ? `<p class="text-[11px] font-mono text-slate-400">Diperbarui oleh ${A.esc(grp.entry.updated_by || 'PJ Subkon')} • ${A.esc(A.formatDateTime(grp.entry.updated_at))}</p>` : `<p class="text-[11px] text-slate-400">${grp.cols.length} tahapan penilaian</p>`}
                                     </div>
-                                    ${myChecklistData.updated_at ? `<span class="text-[11px] font-mono text-slate-400">Update: ${A.esc(A.formatDateTime(myChecklistData.updated_at))}</span>` : ''}
+                                    <div class="w-full sm:w-52 shrink-0 num-tabular">
+                                        <div class="flex items-center justify-between text-xs font-bold mb-1">
+                                            <span class="${grp.pct === 100 ? 'text-[#15803D]' : 'text-slate-600'}">${grp.doneCount}/${grp.cols.length} Done</span>
+                                            <span class="font-mono text-slate-500">${grp.pct}%</span>
+                                        </div>
+                                        <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                                            <div class="h-full rounded-full transition-all duration-300" style="width:${grp.pct}%;background:#4CAF50;"></div>
+                                        </div>
+                                    </div>
                                 </div>
+                                ${grp.entry.notes ? `
+                                <div class="mx-4 sm:mx-5 mt-3.5 bg-[#FFFDF5] border border-[#FDE68A] rounded-xl px-4 py-3 space-y-0.5">
+                                    <div class="text-[10.5px] font-extrabold uppercase tracking-wider text-[#B45309]">📝 Notes dari Guru PJ Sub-Konsentrasi</div>
+                                    <p class="text-xs sm:text-sm font-semibold text-[#78350F] leading-relaxed">${A.esc(grp.entry.notes)}</p>
+                                </div>` : ''}
                                 <div class="divide-y divide-[#F1F5F9]">
-                                    ${myChecklistCols.map((col, idx) => {
-                                const stVal = A.normalizeChecklistStatus(myChecklistData.items?.[col]);
-                                const stOpt = A.CHECKLIST_STATUS_OPTIONS.find((o) => o.value === stVal) || A.CHECKLIST_STATUS_OPTIONS[0];
-                                const stageNote = String(myChecklistData.item_notes?.[col] || '').trim();
-                                const stHint = stVal === 'done'
-                                    ? 'Tahapan sudah tuntas & dinyatakan selesai oleh PJ Subkon.'
-                                    : (stVal === 'wip'
-                                        ? 'Sedang dalam pengerjaan — lanjutkan dan simpan progres terbaru di Folder Google Drive.'
-                                        : (stVal === 'revisi'
-                                            ? (stageNote ? 'Perlu perbaikan sesuai catatan revisi di bawah ini.' : 'Perlu perbaikan — cek Notes PJ Subkon di atas atau konsultasikan dengan Pembimbing.')
-                                            : 'Belum dimulai / belum dinilai oleh Guru PJ Subkon.'));
-                                return `
+                                    ${grp.cols.map((col, idx) => {
+                                        const stVal = A.normalizeChecklistStatus(grp.entry.items?.[col]);
+                                        const stOpt = A.CHECKLIST_STATUS_OPTIONS.find((o) => o.value === stVal) || A.CHECKLIST_STATUS_OPTIONS[0];
+                                        const stageNote = String(grp.entry.item_notes?.[col] || '').trim();
+                                        const stHint = stVal === 'done'
+                                            ? 'Tahapan sudah tuntas & dinyatakan selesai oleh PJ Subkon.'
+                                            : (stVal === 'wip'
+                                                ? 'Sedang dalam pengerjaan — lanjutkan dan simpan progres terbaru di Folder Google Drive.'
+                                                : (stVal === 'revisi'
+                                                    ? (stageNote ? 'Perlu perbaikan sesuai catatan revisi di bawah ini.' : 'Perlu perbaikan — cek Notes PJ Subkon atau konsultasikan dengan Pembimbing.')
+                                                    : 'Belum dimulai / belum dinilai oleh Guru PJ Subkon.'));
+                                        return `
                                             <div class="px-4 sm:px-5 py-3.5 space-y-2.5 ${stVal === 'revisi' ? 'bg-[#FFF5F7]/60' : 'hover:bg-[#F8FBFF]'} transition">
                                                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                                                     <div class="flex items-start gap-3 min-w-0">
@@ -2683,9 +2707,9 @@
                                                     <p class="text-xs sm:text-sm font-semibold text-[#9F1239] leading-relaxed whitespace-pre-line">${A.esc(stageNote)}</p>
                                                 </div>` : ''}
                                             </div>`;
-                            }).join('')}
+                                    }).join('')}
                                 </div>
-                            </div>`;
+                            </div>`).join('')}`;
                         }
                     })();
 

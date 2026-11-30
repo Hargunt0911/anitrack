@@ -868,7 +868,7 @@
     }
 
     async function loadChecklistColsMap() {
-        const base = {};
+        const base = { by_task: {} };
         SUBCONCS.forEach((sc) => { base[sc] = [...DEFAULT_CHECKLIST_COLS]; });
         if (!supabase) return base;
         try {
@@ -879,6 +879,13 @@
                     SUBCONCS.forEach((sc) => {
                         if (Array.isArray(parsed[sc]) && parsed[sc].length) base[sc] = parsed[sc];
                     });
+                    if (parsed.by_task && typeof parsed.by_task === 'object') {
+                        Object.keys(parsed.by_task).forEach((k) => {
+                            if (Array.isArray(parsed.by_task[k]) && parsed.by_task[k].length) {
+                                base.by_task[k] = parsed.by_task[k].map((c) => String(c || '').trim()).filter(Boolean);
+                            }
+                        });
+                    }
                 }
             }
         } catch { /* silent */ }
@@ -894,6 +901,25 @@
         }, { onConflict: 'key' });
     }
 
+    function normalizeChecklistRowEntry(raw = {}) {
+        const rawItems = (raw?.items && typeof raw.items === 'object') ? raw.items : {};
+        const normItems = {};
+        Object.keys(rawItems).forEach((k) => { normItems[k] = normalizeChecklistStatus(rawItems[k]); });
+        const rawItemNotes = (raw?.item_notes && typeof raw.item_notes === 'object') ? raw.item_notes : {};
+        const cleanItemNotes = {};
+        Object.keys(rawItemNotes).forEach((k) => {
+            const txt = String(rawItemNotes[k] || '').trim();
+            if (txt) cleanItemNotes[k] = txt;
+        });
+        return {
+            items: normItems,
+            item_notes: cleanItemNotes,
+            notes: raw?.notes ? String(raw.notes) : '',
+            updated_by: raw?.updated_by || '',
+            updated_at: raw?.updated_at || null
+        };
+    }
+
     function parseChecklistRowMap(rows = []) {
         const map = {};
         (rows || []).forEach((r) => {
@@ -901,26 +927,193 @@
             const sid = String(r.key).slice(CHECKLIST_ROW_PREFIX.length);
             try {
                 const parsed = JSON.parse(r.value || '{}');
-                const rawItems = (parsed.items && typeof parsed.items === 'object') ? parsed.items : {};
-                const normItems = {};
-                Object.keys(rawItems).forEach((k) => { normItems[k] = normalizeChecklistStatus(rawItems[k]); });
-                const rawItemNotes = (parsed.item_notes && typeof parsed.item_notes === 'object') ? parsed.item_notes : {};
-                const cleanItemNotes = {};
-                Object.keys(rawItemNotes).forEach((k) => {
-                    const txt = String(rawItemNotes[k] || '').trim();
-                    if (txt) cleanItemNotes[k] = txt;
-                });
+                const topEntry = normalizeChecklistRowEntry(parsed);
+                const byTask = {};
+                if (parsed.by_task && typeof parsed.by_task === 'object') {
+                    Object.keys(parsed.by_task).forEach((tid) => {
+                        if (parsed.by_task[tid] && typeof parsed.by_task[tid] === 'object') {
+                            byTask[tid] = normalizeChecklistRowEntry(parsed.by_task[tid]);
+                        }
+                    });
+                }
                 map[sid] = {
                     student_id: sid,
-                    items: normItems,
-                    item_notes: cleanItemNotes,
-                    notes: parsed.notes || '',
-                    updated_by: parsed.updated_by || '',
-                    updated_at: parsed.updated_at || r.updated_at || null
+                    items: topEntry.items,
+                    item_notes: topEntry.item_notes,
+                    notes: topEntry.notes,
+                    by_task: byTask,
+                    updated_by: topEntry.updated_by,
+                    updated_at: topEntry.updated_at || r.updated_at || null
                 };
             } catch { /* ignore */ }
         });
         return map;
+    }
+
+    function getChecklistColsForTask(colsMap = {}, subconc = '', taskId = '') {
+        const byTask = (colsMap && colsMap.by_task && typeof colsMap.by_task === 'object') ? colsMap.by_task : {};
+        if (taskId) {
+            const scKey = subconc ? `${taskId}::${subconc}` : '';
+            if (scKey && Array.isArray(byTask[scKey]) && byTask[scKey].length) return byTask[scKey];
+            if (Array.isArray(byTask[taskId]) && byTask[taskId].length) return byTask[taskId];
+        }
+        if (subconc && Array.isArray(colsMap?.[subconc]) && colsMap[subconc].length) return colsMap[subconc];
+        return DEFAULT_CHECKLIST_COLS;
+    }
+
+    function hasCustomChecklistColsForTask(colsMap = {}, subconc = '', taskId = '') {
+        if (!taskId) return false;
+        const byTask = (colsMap && colsMap.by_task && typeof colsMap.by_task === 'object') ? colsMap.by_task : {};
+        const scKey = subconc ? `${taskId}::${subconc}` : '';
+        return Boolean((scKey && Array.isArray(byTask[scKey]) && byTask[scKey].length) || (Array.isArray(byTask[taskId]) && byTask[taskId].length));
+    }
+
+    function setChecklistColsForTask(colsMap = {}, subconc = '', taskId = '', nextCols = []) {
+        const cleanCols = (nextCols || []).map((c) => String(c || '').trim()).filter(Boolean);
+        const cloned = { ...(colsMap || {}), by_task: { ...((colsMap && colsMap.by_task) || {}) } };
+        if (taskId && subconc) {
+            cloned.by_task[`${taskId}::${subconc}`] = cleanCols;
+        } else if (taskId) {
+            cloned.by_task[taskId] = cleanCols;
+        } else if (subconc) {
+            cloned[subconc] = cleanCols;
+        }
+        return cloned;
+    }
+
+    function getChecklistEntryForTask(rowData = null, taskId = '', allowLegacyFallback = false) {
+        const rd = rowData && typeof rowData === 'object' ? rowData : {};
+        const byTask = (rd.by_task && typeof rd.by_task === 'object') ? rd.by_task : {};
+        if (taskId && byTask[taskId]) {
+            return normalizeChecklistRowEntry(byTask[taskId]);
+        }
+        if (!taskId || (allowLegacyFallback && Object.keys(byTask).length === 0)) {
+            return normalizeChecklistRowEntry(rd);
+        }
+        return { items: {}, item_notes: {}, notes: '', updated_by: '', updated_at: null };
+    }
+
+    function mergeChecklistEntryForTask(existingRow, studentId, taskId, entryPatch, updaterName, nowIso) {
+        const base = existingRow && typeof existingRow === 'object'
+            ? existingRow
+            : { student_id: studentId, items: {}, item_notes: {}, notes: '', by_task: {} };
+        const baseTop = normalizeChecklistRowEntry(base);
+        const nextByTask = { ...((base.by_task && typeof base.by_task === 'object') ? base.by_task : {}) };
+        const stamp = nowIso || new Date().toISOString();
+        const who = updaterName || 'PJ Subkon';
+
+        if (taskId) {
+            const prevEntry = getChecklistEntryForTask(base, taskId, false);
+            nextByTask[taskId] = {
+                items: entryPatch.items !== undefined ? entryPatch.items : prevEntry.items,
+                item_notes: entryPatch.item_notes !== undefined ? entryPatch.item_notes : prevEntry.item_notes,
+                notes: entryPatch.notes !== undefined ? entryPatch.notes : prevEntry.notes,
+                updated_by: who,
+                updated_at: stamp
+            };
+            return {
+                student_id: studentId,
+                items: baseTop.items,
+                item_notes: baseTop.item_notes,
+                notes: baseTop.notes,
+                by_task: nextByTask,
+                updated_by: who,
+                updated_at: stamp
+            };
+        }
+        return {
+            student_id: studentId,
+            items: entryPatch.items !== undefined ? entryPatch.items : baseTop.items,
+            item_notes: entryPatch.item_notes !== undefined ? entryPatch.item_notes : baseTop.item_notes,
+            notes: entryPatch.notes !== undefined ? entryPatch.notes : baseTop.notes,
+            by_task: nextByTask,
+            updated_by: who,
+            updated_at: stamp
+        };
+    }
+
+    function getStudentProjectUpdateGroups(student, tasks = [], colsMap = {}, rowData = null) {
+        const sc = student?.sub_concentration || '';
+        const rd = rowData && typeof rowData === 'object' ? rowData : {};
+        const sortedTasks = sortMaterialsByPipeline(tasks || []);
+        const eligibleTasks = sortedTasks.filter((t) => !sc || !t.sub_concentration || t.sub_concentration === sc);
+        const byTask = (rd.by_task && typeof rd.by_task === 'object') ? rd.by_task : {};
+        const hasAnyByTask = Object.keys(byTask).length > 0;
+        const legacyEntry = normalizeChecklistRowEntry(rd);
+        const hasLegacyContent = Object.values(legacyEntry.items).some((v) => v !== 'none')
+            || Object.keys(legacyEntry.item_notes).length > 0
+            || Boolean(legacyEntry.notes.trim());
+
+        const groups = [];
+        if (eligibleTasks.length) {
+            eligibleTasks.forEach((t, idx) => {
+                const cols = getChecklistColsForTask(colsMap, sc, t.id);
+                const useLegacy = !hasAnyByTask && hasLegacyContent && idx === 0 && !hasCustomChecklistColsForTask(colsMap, sc, t.id);
+                const entry = getChecklistEntryForTask(rd, t.id, useLegacy);
+                const doneCount = cols.filter((c) => normalizeChecklistStatus(entry.items?.[c]) === 'done').length;
+                const wipCount = cols.filter((c) => normalizeChecklistStatus(entry.items?.[c]) === 'wip').length;
+                const revCount = cols.filter((c) => normalizeChecklistStatus(entry.items?.[c]) === 'revisi').length;
+                const noneCount = Math.max(0, cols.length - doneCount - wipCount - revCount);
+                const pct = cols.length ? Math.round((doneCount / cols.length) * 100) : 0;
+                const hasData = doneCount > 0 || wipCount > 0 || revCount > 0 || Object.keys(entry.item_notes || {}).length > 0 || Boolean((entry.notes || '').trim());
+                groups.push({
+                    task: t,
+                    taskId: t.id,
+                    title: t.title || 'Tugas Project',
+                    pipeline_stage: t.pipeline_stage || '',
+                    due_date: t.due_date || null,
+                    cols,
+                    entry,
+                    doneCount,
+                    wipCount,
+                    revCount,
+                    noneCount,
+                    pct,
+                    hasCustomCols: hasCustomChecklistColsForTask(colsMap, sc, t.id),
+                    hasData
+                });
+            });
+        } else {
+            const cols = getChecklistColsForTask(colsMap, sc, '');
+            const doneCount = cols.filter((c) => normalizeChecklistStatus(legacyEntry.items?.[c]) === 'done').length;
+            const wipCount = cols.filter((c) => normalizeChecklistStatus(legacyEntry.items?.[c]) === 'wip').length;
+            const revCount = cols.filter((c) => normalizeChecklistStatus(legacyEntry.items?.[c]) === 'revisi').length;
+            const noneCount = Math.max(0, cols.length - doneCount - wipCount - revCount);
+            const pct = cols.length ? Math.round((doneCount / cols.length) * 100) : 0;
+            groups.push({
+                task: null,
+                taskId: '',
+                title: sc || 'Project Update',
+                pipeline_stage: '',
+                due_date: null,
+                cols,
+                entry: legacyEntry,
+                doneCount,
+                wipCount,
+                revCount,
+                noneCount,
+                pct,
+                hasCustomCols: false,
+                hasData: hasLegacyContent
+            });
+        }
+
+        const totalStages = groups.reduce((acc, g) => acc + g.cols.length, 0);
+        const totalDone = groups.reduce((acc, g) => acc + g.doneCount, 0);
+        const totalWip = groups.reduce((acc, g) => acc + g.wipCount, 0);
+        const totalRevisi = groups.reduce((acc, g) => acc + g.revCount, 0);
+        const totalNone = groups.reduce((acc, g) => acc + g.noneCount, 0);
+        const overallPct = totalStages ? Math.round((totalDone / totalStages) * 100) : 0;
+        let latestUpdatedAt = rd.updated_at || null;
+        let latestUpdatedBy = rd.updated_by || '';
+        groups.forEach((g) => {
+            if (g.entry.updated_at && (!latestUpdatedAt || Date.parse(g.entry.updated_at) > Date.parse(latestUpdatedAt))) {
+                latestUpdatedAt = g.entry.updated_at;
+                latestUpdatedBy = g.entry.updated_by || latestUpdatedBy;
+            }
+        });
+
+        return { groups, totalStages, totalDone, totalWip, totalRevisi, totalNone, overallPct, latestUpdatedAt, latestUpdatedBy };
     }
 
     function openFeedbackHistoryModal(studentName, entries = []) {
@@ -1153,10 +1346,11 @@
         const pct = stats.eligibleCount ? Math.round((stats.accCount / stats.eligibleCount) * 100) : 0;
         const mentor = student.mentor_id ? mentorMap[student.mentor_id] : null;
         const logs = fbLogMap[student.id] || [];
-        const ckCols = (student.sub_concentration && checklistColsMap[student.sub_concentration]) || DEFAULT_CHECKLIST_COLS;
-        const ckRow = checklistRowMap[student.id] || { items: {}, notes: '' };
-        const ckDone = ckCols.filter((c) => normalizeChecklistStatus(ckRow.items?.[c]) === 'done').length;
-        const ckPct = ckCols.length ? Math.round((ckDone / ckCols.length) * 100) : 0;
+        const ckRow = checklistRowMap[student.id] || { items: {}, notes: '', by_task: {} };
+        const ckSummary = getStudentProjectUpdateGroups(student, tasks, checklistColsMap, ckRow);
+        const ckDone = ckSummary.totalDone;
+        const ckTotal = ckSummary.totalStages;
+        const ckPct = ckSummary.overallPct;
         const statusTextMap = Object.fromEntries(CHECKLIST_STATUS_OPTIONS.map((o) => [o.value, o.label]));
         const todayId = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
 
@@ -1183,11 +1377,21 @@
                 </tr>`;
         }).join('') : `<tr><td colspan="4" style="border:1px solid #94a3b8;padding:10px;text-align:center;color:#64748b;">Belum ada tugas project untuk sub-konsentrasi ini.</td></tr>`;
 
-        const ckSummaryHtml = ckCols.map((c) => {
-            const st = statusTextMap[normalizeChecklistStatus(ckRow.items?.[c])] || 'None';
-            const bg = st === 'Done' ? '#dcfce7' : (st === 'Revisi' ? '#ffe4e6' : (st === 'WIP' ? '#fef3c7' : '#f1f5f9'));
-            const sn = String(ckRow.item_notes?.[c] || '').trim();
-            return `<span style="display:inline-block;padding:3px 8px;border-radius:6px;background:${bg};border:1px solid #cbd5e1;font-size:10px;font-weight:700;margin:2px 4px 2px 0;">${esc(c)}: ${esc(st)}${sn ? ` — <em style="font-weight:500;">${esc(sn)}</em>` : ''}</span>`;
+        const ckGroupsHtml = ckSummary.groups.map((grp, gi) => {
+            const badges = grp.cols.map((c) => {
+                const st = statusTextMap[normalizeChecklistStatus(grp.entry.items?.[c])] || 'None';
+                const bg = st === 'Done' ? '#dcfce7' : (st === 'Revisi' ? '#ffe4e6' : (st === 'WIP' ? '#fef3c7' : '#f1f5f9'));
+                const sn = String(grp.entry.item_notes?.[c] || '').trim();
+                return `<span style="display:inline-block;padding:3px 8px;border-radius:6px;background:${bg};border:1px solid #cbd5e1;font-size:10px;font-weight:700;margin:2px 4px 2px 0;">${esc(c)}: ${esc(st)}${sn ? ` — <em style="font-weight:500;">${esc(sn)}</em>` : ''}</span>`;
+            }).join('');
+            return `
+                <div style="${gi > 0 ? 'margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;' : ''}">
+                    <div style="font-size:10.5px;font-weight:800;color:#0f172a;margin-bottom:4px;">
+                        ${gi + 1}. ${esc(grp.title)} <span style="font-weight:600;color:#475569;">(${grp.doneCount}/${grp.cols.length} Done • ${grp.pct}%)</span>
+                    </div>
+                    <div>${badges}</div>
+                    ${grp.entry.notes ? `<div style="font-size:10px;margin-top:4px;color:#334155;"><strong>Notes PJ:</strong> ${esc(grp.entry.notes)}</div>` : ''}
+                </div>`;
         }).join('');
 
         return `
@@ -1209,14 +1413,13 @@
                         <div style="font-weight:700;color:#15803d;">Tugas Tuntas: ${stats.accCount}/${stats.eligibleCount} (${pct}%)</div>
                         <div style="font-weight:700;color:#a16207;">Lencana Emas: ${stats.goldCount}</div>
                         <div style="font-weight:700;color:#be123c;">Poin Masalah: ${stats.totalIssues}</div>
-                        <div style="font-weight:700;color:#0369a1;">Project Update: ${ckDone}/${ckCols.length} Done (${ckPct}%)</div>
+                        <div style="font-weight:700;color:#0369a1;">Project Update: ${ckDone}/${ckTotal} Done (${ckPct}%)</div>
                     </div>
                 </div>
 
                 <div style="margin-bottom:12px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fafbfd;">
-                    <div style="font-size:11px;font-weight:800;margin-bottom:5px;">Status Project Update (${esc(student.sub_concentration || 'Sub-Konsentrasi')}):</div>
-                    <div>${ckSummaryHtml}</div>
-                    ${ckRow.notes ? `<div style="font-size:10px;margin-top:6px;color:#334155;"><strong>Notes PJ Subkon:</strong> ${esc(ckRow.notes)}</div>` : ''}
+                    <div style="font-size:11px;font-weight:800;margin-bottom:5px;">Status Project Update per Tugas Project (${esc(student.sub_concentration || 'Sub-Konsentrasi')}):</div>
+                    ${ckGroupsHtml}
                 </div>
 
                 <div style="font-size:12px;font-weight:800;margin-bottom:6px;">Rincian Tugas Project &amp; Histori Revisi:</div>
@@ -2966,28 +3169,35 @@
         modal.classList.remove('hidden');
     }
 
-    function formatStudentProjectUpdateText(student, checklistColsMap = {}, checklistRowMap = {}) {
+    function formatStudentProjectUpdateText(student, checklistColsMap = {}, checklistRowMap = {}, tasks = [], focusTaskIds = null) {
         if (!student) return '';
         const sc = student.sub_concentration || '';
-        const cols = (sc && Array.isArray(checklistColsMap[sc]) && checklistColsMap[sc].length)
-            ? checklistColsMap[sc]
-            : DEFAULT_CHECKLIST_COLS;
-        const rd = checklistRowMap[student.id] || { items: {}, notes: '' };
+        const rd = checklistRowMap[student.id] || { items: {}, notes: '', by_task: {} };
+        const summary = getStudentProjectUpdateGroups(student, tasks || [], checklistColsMap, rd);
         const statusLabelMap = Object.fromEntries(CHECKLIST_STATUS_OPTIONS.map((o) => [o.value, o.label]));
-        const doneCnt = cols.filter((c) => normalizeChecklistStatus(rd.items?.[c]) === 'done').length;
-        const pct = cols.length ? Math.round((doneCnt / cols.length) * 100) : 0;
-        const lines = [`📊 *PROJECT UPDATE (${sc || 'Animasi'} — ${doneCnt}/${cols.length} Done • ${pct}%):*`];
-        cols.forEach((c) => {
-            const stVal = normalizeChecklistStatus(rd.items?.[c]);
-            const lbl = statusLabelMap[stVal] || 'None';
-            const icon = stVal === 'done' ? '✅' : (stVal === 'revisi' ? '🔴' : (stVal === 'wip' ? '🟡' : '⚪'));
-            const sn = String(rd.item_notes?.[c] || '').trim();
-            lines.push(`${icon} ${c}: *${lbl}*${sn ? `\n   ↳ _Revisi: ${sn}_` : ''}`);
-        });
-        if (rd.notes && String(rd.notes).trim()) {
-            lines.push(`📝 Notes PJ Subkon: _${String(rd.notes).trim()}_`);
+        let groupsToShow = summary.groups;
+        if (Array.isArray(focusTaskIds) && focusTaskIds.length && groupsToShow.length > 1) {
+            const focusSet = new Set(focusTaskIds);
+            const focused = groupsToShow.filter((g) => focusSet.has(g.taskId) || g.hasData);
+            if (focused.length) groupsToShow = focused;
         }
-        return lines.join('\n');
+        const lines = [`📊 *PROJECT UPDATE (${sc || 'Animasi'} — ${summary.totalDone}/${summary.totalStages} Done • ${summary.overallPct}%):*`];
+        groupsToShow.forEach((grp, idx) => {
+            if (groupsToShow.length > 1 || grp.taskId) {
+                lines.push(`\n*${idx + 1}. ${grp.title}* (${grp.doneCount}/${grp.cols.length} Done • ${grp.pct}%)`);
+            }
+            grp.cols.forEach((c) => {
+                const stVal = normalizeChecklistStatus(grp.entry.items?.[c]);
+                const lbl = statusLabelMap[stVal] || 'None';
+                const icon = stVal === 'done' ? '✅' : (stVal === 'revisi' ? '🔴' : (stVal === 'wip' ? '🟡' : '⚪'));
+                const sn = String(grp.entry.item_notes?.[c] || '').trim();
+                lines.push(`${icon} ${c}: *${lbl}*${sn ? `\n   ↳ _Revisi: ${sn}_` : ''}`);
+            });
+            if (grp.entry.notes && String(grp.entry.notes).trim()) {
+                lines.push(`📝 Notes PJ: _${String(grp.entry.notes).trim()}_`);
+            }
+        });
+        return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
     }
 
     function computeDeadlineReminderQueue(students, mentors, tasks, submissions, waConfig = {}, checklistCtx = null) {
@@ -3052,8 +3262,9 @@
                 : '';
             const appUrlLine = appUrl ? `🔗 Buka AniTrack: ${appUrl}` : '';
 
+            const focusTaskIds = [...overdue, ...upcoming].map((item) => item.task?.id).filter(Boolean);
             const projectUpdateBlock = checklistCtx
-                ? formatStudentProjectUpdateText(s, checklistCtx.checklistColsMap || {}, checklistCtx.checklistRowMap || {})
+                ? formatStudentProjectUpdateText(s, checklistCtx.checklistColsMap || {}, checklistCtx.checklistRowMap || {}, tasks || [], focusTaskIds)
                 : '';
 
             const message = renderWaReminderMessage(template, {
@@ -3970,32 +4181,39 @@
 
         const checklistRowMap = parseChecklistRowMap(checklistRowsRaw || []);
         const ckStatusText = Object.fromEntries(CHECKLIST_STATUS_OPTIONS.map((o) => [o.value, o.label]));
-        const projectUpdateRows = pList.filter((p) => p.role === 'student').map((s, i) => {
-            const cols = (s.sub_concentration && checklistColsMap[s.sub_concentration]) || DEFAULT_CHECKLIST_COLS;
-            const rd = checklistRowMap[s.id] || { items: {}, notes: '' };
-            const doneCnt = cols.filter((c) => normalizeChecklistStatus(rd.items?.[c]) === 'done').length;
-            const pct = cols.length ? Math.round((doneCnt / cols.length) * 100) : 0;
+        const projectUpdateRows = [];
+        let puRowNo = 1;
+        pList.filter((p) => p.role === 'student').forEach((s) => {
+            const rd = checklistRowMap[s.id] || { items: {}, notes: '', by_task: {} };
+            const summary = getStudentProjectUpdateGroups(s, projTasks || [], checklistColsMap, rd);
             const mentor = s.mentor_id ? pMap[s.mentor_id] : null;
-            const stageSummary = cols.map((c) => `${c}: ${ckStatusText[normalizeChecklistStatus(rd.items?.[c])] || 'None'}`).join(' | ');
-            return {
-                No: i + 1,
-                'Nama Siswa': s.full_name || '-',
-                Kelas: s.class_name || '-',
-                'Sub-Konsentrasi': s.sub_concentration || '-',
-                Pembimbing: mentor?.full_name || '-',
-                'Progress (%)': `${pct}%`,
-                'Selesai (Done)': `${doneCnt}/${cols.length}`,
-                'Status Tahapan': stageSummary,
-                'Notes PJ Subkon': rd.notes || '-',
-                'Diperbarui': rd.updated_at ? formatDateTime(rd.updated_at) : '-'
-            };
+            summary.groups.forEach((grp) => {
+                const stageSummary = grp.cols.map((c) => {
+                    const stLbl = ckStatusText[normalizeChecklistStatus(grp.entry.items?.[c])] || 'None';
+                    const sn = String(grp.entry.item_notes?.[c] || '').trim();
+                    return `${c}: ${stLbl}${sn ? ` (${sn})` : ''}`;
+                }).join(' | ');
+                projectUpdateRows.push({
+                    No: puRowNo++,
+                    'Nama Siswa': s.full_name || '-',
+                    Kelas: s.class_name || '-',
+                    'Sub-Konsentrasi': s.sub_concentration || '-',
+                    'Tugas Project': grp.title || '-',
+                    Pembimbing: mentor?.full_name || '-',
+                    'Progress (%)': `${grp.pct}%`,
+                    'Selesai (Done)': `${grp.doneCount}/${grp.cols.length}`,
+                    'Status Tahapan': stageSummary,
+                    'Notes PJ Subkon': grp.entry.notes || '-',
+                    'Diperbarui': grp.entry.updated_at ? formatDateTime(grp.entry.updated_at) : '-'
+                });
+            });
         });
 
         const taskCols = [5, 18, 24, 16, 10, 20, 22, 30, 18, 34, 34, 32];
         const matCols = [5, 32, 16, 20, 16, 40, 38, 38, 30, 22];
         const profCols = [5, 26, 18, 12, 10, 20, 24, 18, 38];
         const projCols = [5, 30, 16, 16, 24, 10, 20, 18, 12, 16, 30, 32, 34, 18];
-        const projUpdCols = [5, 26, 10, 20, 22, 12, 14, 52, 34, 18];
+        const projUpdCols = [5, 26, 10, 20, 28, 22, 12, 14, 52, 34, 18];
         const sumCols = [28, 48];
 
         const tasksWb = global.XLSX.utils.book_new();
@@ -4545,8 +4763,8 @@
                 }
             }
 
-            // 3. Project Update Summary by Sub-Konsentrasi
-            const { allStudentsList = [], studentList = [], checklistColsMap = {}, checklistRowMap = {} } = projectDataCache;
+            // 3. Project Update Summary by Sub-Konsentrasi (akumulasi seluruh Tugas Project per siswa)
+            const { allStudentsList = [], studentList = [], allTasks = [], checklistColsMap = {}, checklistRowMap = {} } = projectDataCache;
             const isAdminStaff = isAnyAdmin(currentUser);
             const puPool = (expectedRole === 'superadmin' || isAdminStaff)
                 ? (staffScopeMode === 'all' ? allStudentsList : studentList)
@@ -4560,7 +4778,6 @@
             let pct2dSum = 0, cnt2d = 0, pct3dSum = 0, cnt3d = 0;
 
             const subconcCards = SUBCONCS.map((sc, idx) => {
-                const cols = checklistColsMap[sc] || DEFAULT_CHECKLIST_COLS;
                 const scPool = (expectedRole === 'mentor' && myPjSubconcs.includes(sc))
                     ? allStudentsList.filter((s) => s.sub_concentration === sc)
                     : puPool.filter((s) => s.sub_concentration === sc);
@@ -4570,14 +4787,12 @@
                 let wipCnt = 0;
                 let revCnt = 0;
                 scPool.forEach((s) => {
-                    const rd = checklistRowMap[s.id] || { items: {} };
-                    const vals = cols.map((c) => normalizeChecklistStatus(rd.items?.[c]));
-                    const doneC = vals.filter((v) => v === 'done').length;
-                    const p = cols.length ? Math.round((doneC / cols.length) * 100) : 0;
-                    sumPct += p;
-                    if (cols.length > 0 && doneC === cols.length) doneAll++;
-                    if (vals.includes('wip')) wipCnt++;
-                    if (vals.includes('revisi')) revCnt++;
+                    const rd = checklistRowMap[s.id] || { items: {}, by_task: {} };
+                    const summary = getStudentProjectUpdateGroups(s, allTasks, checklistColsMap, rd);
+                    sumPct += summary.overallPct;
+                    if (summary.totalStages > 0 && summary.totalDone === summary.totalStages) doneAll++;
+                    if (summary.totalWip > 0) wipCnt++;
+                    if (summary.totalRevisi > 0) revCnt++;
                 });
                 const avg = scPool.length ? Math.round(sumPct / scPool.length) : 0;
                 totalPctSum += sumPct;
@@ -5477,7 +5692,7 @@
         let projectReviewState = { status: 'active', className: '', search: '', page: 1 };
         let projectMatrixState = { className: '', search: '', onlyIssues: false, page: 1 };
         let projectWeeklyState = { weekKey: getWeekKey(), status: 'all', className: '', taskId: '', mentorId: '', search: '', page: 1 };
-        let projectChecklistState = { subconc: null, className: '', statusFilter: 'all', search: '', compactCols: true, openMobileStudentId: null, mobileViewMode: 'cards', mobileColsOpen: false };
+        let projectChecklistState = { subconc: null, taskId: null, className: '', statusFilter: 'all', search: '', compactCols: true, openMobileStudentId: null, mobileViewMode: 'cards', mobileColsOpen: false };
         let projectChecklistScrollPos = { left: 0, top: 0 };
         let projectClassesState = { search: '', mentorId: '', openClasses: new Set() };
         let projectCalendarState = { year: new Date().getFullYear(), month: new Date().getMonth() };
@@ -6345,12 +6560,36 @@
         }
         global.loadProjectTracker = loadProjectTracker;
 
-        // ==================== HALAMAN MENU TERSENDIRI: PROJECT UPDATE (PJ SUB-KONSENTRASI) ====================
+        // ==================== HALAMAN MENU TERSENDIRI: PROJECT UPDATE (PJ SUB-KONSENTRASI PER TUGAS PROJECT) ====================
+        function getEligibleTasksForChecklistTab(allTasks = [], tabVal = '') {
+            const sorted = sortMaterialsByPipeline(allTasks || []);
+            if (!tabVal || tabVal === '__unassigned') return sorted;
+            if (tabVal === '__group_2d') return sorted.filter((t) => !t.sub_concentration || t.sub_concentration.startsWith('2D'));
+            if (tabVal === '__group_3d') return sorted.filter((t) => !t.sub_concentration || t.sub_concentration.startsWith('3D'));
+            return sorted.filter((t) => !t.sub_concentration || t.sub_concentration === tabVal);
+        }
+
+        function resolveActiveChecklistTask(allTasks = [], tabVal = '') {
+            const eligible = getEligibleTasksForChecklistTab(allTasks, tabVal);
+            let activeTaskId = projectChecklistState.taskId || '';
+            if (eligible.length) {
+                if (!activeTaskId || !eligible.some((t) => t.id === activeTaskId)) {
+                    activeTaskId = eligible[0].id;
+                    projectChecklistState.taskId = activeTaskId;
+                }
+            } else {
+                activeTaskId = '';
+                projectChecklistState.taskId = '';
+            }
+            const activeTask = eligible.find((t) => t.id === activeTaskId) || null;
+            return { eligible, activeTaskId, activeTask };
+        }
+
         function renderProjectUpdateView() {
             const container = document.getElementById('projectUpdateContainer');
             if (!container) return;
 
-            const { allStudentsList = [], studentList = [], mentorsList = [], checklistColsMap = {}, checklistRowMap = {}, pjMap = {} } = projectDataCache;
+            const { allStudentsList = [], studentList = [], mentorsList = [], allTasks = [], checklistColsMap = {}, checklistRowMap = {}, pjMap = {} } = projectDataCache;
             const mentorMap = Object.fromEntries(mentorsList.map((m) => [m.id, m]));
             const isAdminStaff = isAnyAdmin(currentUser);
             const poolStudents = (expectedRole === 'superadmin' || isAdminStaff) ? allStudentsList : studentList;
@@ -6369,6 +6608,10 @@
             const isGroup3D = activeSc === '__group_3d';
             const isUnassignedTab = activeSc === '__unassigned';
             const canEditActiveSc = isAdminStaff || (isSpecificSc && myPjSubconcs.includes(activeSc));
+
+            const { eligible: eligibleTasksForTab, activeTaskId, activeTask } = resolveActiveChecklistTask(allTasks, activeSc);
+            const activeTaskIdx = eligibleTasksForTab.findIndex((t) => t.id === activeTaskId);
+            const activeTaskTitle = activeTask ? activeTask.title : 'Umum (Belum Ada Tugas Project)';
 
             const pjNamesForActiveSc = isSpecificSc
                 ? mentorsList.filter((m) => Array.isArray(pjMap[m.id]) && pjMap[m.id].includes(activeSc)).map((m) => m.full_name)
@@ -6391,7 +6634,14 @@
                 return studentList;
             };
 
-            const baseStudents = studentSourceForTab(activeSc).filter((s) => matchSubconcTab(s, activeSc));
+            // Jika tugas project dikhususkan untuk 1 sub-konsentrasi tertentu, filter siswa agar hanya siswa yang relevan dengan tugas itu
+            const baseStudents = studentSourceForTab(activeSc).filter((s) => {
+                if (!matchSubconcTab(s, activeSc)) return false;
+                if (activeTask?.sub_concentration && !isSpecificSc && !isUnassignedTab) {
+                    return s.sub_concentration === activeTask.sub_concentration;
+                }
+                return true;
+            });
 
             const ckCls = projectChecklistState.className || '';
             const ckStFilter = projectChecklistState.statusFilter || 'all';
@@ -6399,16 +6649,19 @@
             const ckClasses = [...new Set(baseStudents.map((s) => s.class_name).filter(Boolean))].sort();
 
             const activeCols = isSpecificSc
-                ? (checklistColsMap[activeSc] || DEFAULT_CHECKLIST_COLS)
+                ? getChecklistColsForTask(checklistColsMap, activeSc, activeTaskId)
                 : (isGroup2D
-                    ? [...new Set(SUBCONCS.filter((sc) => sc.startsWith('2D')).flatMap((sc) => checklistColsMap[sc] || DEFAULT_CHECKLIST_COLS))]
+                    ? [...new Set(SUBCONCS.filter((sc) => sc.startsWith('2D')).flatMap((sc) => getChecklistColsForTask(checklistColsMap, sc, activeTaskId)))]
                     : (isGroup3D
-                        ? [...new Set(SUBCONCS.filter((sc) => sc.startsWith('3D')).flatMap((sc) => checklistColsMap[sc] || DEFAULT_CHECKLIST_COLS))]
-                        : [...new Set(SUBCONCS.flatMap((sc) => checklistColsMap[sc] || DEFAULT_CHECKLIST_COLS))]));
+                        ? [...new Set(SUBCONCS.filter((sc) => sc.startsWith('3D')).flatMap((sc) => getChecklistColsForTask(checklistColsMap, sc, activeTaskId)))]
+                        : [...new Set(SUBCONCS.flatMap((sc) => getChecklistColsForTask(checklistColsMap, sc, activeTaskId)))]));
 
-            const getStuCols = (s) => (s.sub_concentration && checklistColsMap[s.sub_concentration])
-                ? checklistColsMap[s.sub_concentration]
-                : (isSpecificSc ? activeCols : DEFAULT_CHECKLIST_COLS);
+            const getStuCols = (s) => getChecklistColsForTask(checklistColsMap, s.sub_concentration || (isSpecificSc ? activeSc : ''), activeTaskId);
+            const getStuEntry = (s) => {
+                const rawRow = checklistRowMap[s.id];
+                const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(checklistColsMap, s.sub_concentration || '', activeTaskId));
+                return getChecklistEntryForTask(rawRow, activeTaskId, allowLegacy);
+            };
 
             const filteredRows = baseStudents.filter((s) => {
                 if (ckCls && s.class_name !== ckCls) return false;
@@ -6419,7 +6672,7 @@
                         (s.sub_concentration || '').toLowerCase().includes(ckSearch);
                     if (!hit) return false;
                 }
-                const rowData = checklistRowMap[s.id] || { items: {} };
+                const rowData = getStuEntry(s);
                 const colsForStu = getStuCols(s);
                 const doneCnt = colsForStu.filter((c) => normalizeChecklistStatus(rowData.items?.[c]) === 'done').length;
                 const wipCnt = colsForStu.filter((c) => normalizeChecklistStatus(rowData.items?.[c]) === 'wip').length;
@@ -6434,7 +6687,7 @@
             let sumProgressPct = 0;
             const totalDoneAll = baseStudents.filter((s) => {
                 const cols = getStuCols(s);
-                const rowData = checklistRowMap[s.id] || { items: {} };
+                const rowData = getStuEntry(s);
                 const d = cols.filter((c) => normalizeChecklistStatus(rowData.items?.[c]) === 'done').length;
                 sumProgressPct += cols.length ? Math.round((d / cols.length) * 100) : 0;
                 return cols.length > 0 && d === cols.length;
@@ -6442,12 +6695,12 @@
             const avgProgressPct = baseStudents.length ? Math.round(sumProgressPct / baseStudents.length) : 0;
             const totalWipAll = baseStudents.filter((s) => {
                 const cols = getStuCols(s);
-                const rowData = checklistRowMap[s.id] || { items: {} };
+                const rowData = getStuEntry(s);
                 return cols.some((c) => normalizeChecklistStatus(rowData.items?.[c]) === 'wip');
             }).length;
             const totalRevisiAll = baseStudents.filter((s) => {
                 const cols = getStuCols(s);
-                const rowData = checklistRowMap[s.id] || { items: {} };
+                const rowData = getStuEntry(s);
                 return cols.some((c) => normalizeChecklistStatus(rowData.items?.[c]) === 'revisi');
             }).length;
             const totalNotDoneAll = baseStudents.length - totalDoneAll;
@@ -6478,12 +6731,12 @@
                                     <span class="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${canEditActiveSc || isAdminStaff ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#EAF4FF] text-[#0082E6]'}">
                                         ${canEditActiveSc || isAdminStaff ? '✏️ Mode Edit PJ Sub-Konsentrasi / Admin' : '👁️ Mode Pantau Pembimbing (Diisi oleh PJ Subkon)'}
                                     </span>
-                                    <span class="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-[#DCEBFF] text-[#0082E6]">Otomatis per Sub-Konsentrasi Siswa</span>
+                                    <span class="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-[#DCEBFF] text-[#0082E6]">Terpisah per Tugas Project</span>
                                     ${isSpecificSc ? `<span class="text-[11px] font-bold text-slate-500">PJ ${esc(activeSc)}: <strong class="text-[#1E293B]">${pjNamesForActiveSc.length ? esc(pjNamesForActiveSc.join(', ')) : 'Belum ditetapkan (atur di Akun & Plotting)'}</strong></span>` : ''}
                                 </div>
                                 <h3 class="text-base sm:text-lg font-extrabold text-[#1E293B]">📊 Project Update — ${esc(isSpecificSc ? activeSc : (isGroup2D ? 'Semua Subkon 2D' : (isGroup3D ? 'Semua Subkon 3D' : (isUnassignedTab ? 'Siswa Belum Ada Sub-Konsentrasi' : 'Semua Siswa'))))}</h3>
                                 <p class="text-xs text-slate-500">
-                                    Siswa otomatis masuk ke tabel sesuai Sub-Konsentrasinya. Ubah status tahapan (<strong>None / WIP / Revisi / Done</strong>) untuk langsung menggerakkan <strong>Progress Bar hijau</strong> &amp; menyimpan <strong>Notes</strong> secara real-time.
+                                    Setiap <strong>Tugas Project</strong> memiliki tahapan Project Update, status (<strong>None / WIP / Revisi / Done</strong>), dan catatan revisinya sendiri secara real-time.
                                 </p>
                             </div>
                             <div class="hidden md:flex flex-wrap items-center gap-2 shrink-0">
@@ -6538,7 +6791,7 @@
                                 <code class="px-1.5 py-0.5 rounded bg-[#E7F9EE] text-[#15803D] font-mono text-[10.5px]">[Tahapan: None / WIP / Revisi / Done]</code>
                                 <code class="px-1.5 py-0.5 rounded bg-[#FFF6D6] text-[#9A6F00] font-mono text-[10.5px]">Notes</code>
                             </div>
-                            <span class="text-[10.5px] text-slate-400">Klik <strong>📄 Download Format (.xlsx)</strong> untuk mengunduh template siap isi dengan daftar siswa.</span>
+                            <span class="text-[10.5px] text-slate-400">Template &amp; impor otomatis mengikuti <strong>Tugas Project yang sedang dipilih</strong>.</span>
                         </div>` : ''}
 
                         <!-- Tab Otomatis per Sub-Konsentrasi + Grup 2D / 3D (Swipe Horizontal Mulus di HP) -->
@@ -6561,22 +6814,56 @@
                             }).join('')}
                         </div>
 
-                        <!-- Kelola Kolom Tahapan (Khusus PJ Subkon aktif / Admin) -->
+                        <!-- Pemilih Tugas Project (Setiap Tugas Project Punya Tahapan Project Update Tersendiri) -->
+                        <div class="rounded-xl bg-white border border-[#D8E7E4] p-3 sm:p-3.5 space-y-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                    <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#1D5E55]">📂 Pilih Tugas Project</span>
+                                    <span class="text-[11px] font-semibold text-slate-400">(${eligibleTasksForTab.length} tugas tersedia)</span>
+                                    ${activeTask?.due_date ? `<span class="text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-[#FFF6D6] text-[#9A6F00]">📅 Deadline: ${esc(formatDateOnly(activeTask.due_date))}</span>` : ''}
+                                </div>
+                                <button type="button" onclick="switchTab('projects')"
+                                    class="px-2.5 py-1 rounded-lg bg-[#F0FDF9] hover:bg-[#4CB6A7] text-[#1D5E55] hover:text-white border border-[#BBE9E2] text-[11px] font-bold transition cursor-pointer shrink-0">
+                                    + Kelola / Buat Tugas Project
+                                </button>
+                            </div>
+                            ${eligibleTasksForTab.length ? `
+                            <div class="flex items-center gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0 anitrack-xscroll">
+                                ${eligibleTasksForTab.map((t, ti) => {
+                                    const isSel = t.id === activeTaskId;
+                                    const stageShort = t.pipeline_stage === 'Pre-Production' ? 'Pre' : (t.pipeline_stage === 'Post-Production' ? 'Post' : 'Prod');
+                                    const colCnt = isSpecificSc ? getChecklistColsForTask(checklistColsMap, activeSc, t.id).length : null;
+                                    return `
+                                        <button type="button" onclick="setChecklistTask('${esc(t.id)}')"
+                                            class="px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap ${isSel ? 'bg-[#1D5E55] text-white border-[#1D5E55] shadow-sm' : 'bg-[#F8FAFC] text-slate-700 border-[#E2E8F0] hover:border-[#4CB6A7] hover:bg-[#F0FDF9]'}">
+                                            <span class="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold uppercase ${isSel ? 'bg-white/20 text-white' : 'bg-[#E2F5F2] text-[#1D5E55]'}">${stageShort}</span>
+                                            <span>${ti + 1}. ${esc(t.title)}</span>
+                                            ${colCnt !== null ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold num-tabular ${isSel ? 'bg-white/20 text-white' : 'bg-black/5 text-slate-500'}">${colCnt} thp</span>` : ''}
+                                        </button>`;
+                                }).join('')}
+                            </div>` : `
+                            <div class="text-xs text-slate-500 bg-[#FAFBFD] rounded-lg px-3 py-2 border border-dashed border-[#CBD5E1]">
+                                Belum ada Tugas Project untuk filter ini. Buat Tugas Project baru di menu <strong>Project Tracker</strong> agar setiap tugas memiliki tahapan Project Update-nya masing-masing.
+                            </div>`}
+                        </div>
+
+                        <!-- Kelola Kolom Tahapan (Khusus PJ Subkon aktif / Admin, Terpisah per Tugas Project) -->
                         ${canEditActiveSc && isSpecificSc ? `
                         <div class="rounded-xl bg-white border border-[#DCEBFF] p-3.5 space-y-2.5">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <button type="button" onclick="toggleChecklistMobileCols()" class="md:hidden w-full flex items-center justify-between text-left cursor-pointer">
-                                    <span class="text-xs font-extrabold text-[#0082E6]">⚙️ Kelola Kolom Tahapan (${activeCols.length} kolom)</span>
+                                    <span class="text-xs font-extrabold text-[#0082E6]">⚙️ Kelola Tahapan: ${esc(activeTaskTitle)} (${activeCols.length} kolom)</span>
                                     <span class="text-xs font-bold text-slate-500">${projectChecklistState.mobileColsOpen ? 'Tutup ▲' : 'Atur ▾'}</span>
                                 </button>
-                                <div class="hidden md:block">
-                                    <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#0082E6]">✏️ Kelola Kolom Tahapan STATUS — ${esc(activeSc)}</span>
-                                    <p class="text-[10.5px] text-slate-400">Guru PJ Subkon bebas menambah, mengubah nama (✎), mengurutkan (◀/▶), atau menghapus tahapan sesuai pipeline subkon ini.</p>
+                                <div class="hidden md:block min-w-0">
+                                    <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#0082E6]">✏️ Kelola Kolom Tahapan — ${esc(activeTaskTitle)} (${esc(activeSc)})</span>
+                                    <p class="text-[10.5px] text-slate-400">Kolom tahapan ini khusus untuk tugas <strong>${esc(activeTaskTitle)}</strong>. Tambah, ubah nama (✎), urutkan (◀/▶), atau hapus sesuai rincian tugas ini.</p>
                                 </div>
-                                <button type="button" onclick="syncChecklistColsFromTasks('${esc(activeSc)}')"
+                                ${eligibleTasksForTab.length > 1 && activeTaskId ? `
+                                <button type="button" onclick="copyChecklistColsFromAnotherTask('${esc(activeSc)}', '${esc(activeTaskId)}')"
                                     class="${projectChecklistState.mobileColsOpen ? 'inline-flex' : 'hidden md:inline-flex'} px-2.5 py-1.5 rounded-lg bg-[#EAF4FF] hover:bg-[#0095FF] text-[#0082E6] hover:text-white text-[11px] font-bold transition cursor-pointer shrink-0">
-                                    ↻ Tarik dari Daftar Tugas Project
-                                </button>
+                                    📋 Salin Tahapan dari Tugas Lain
+                                </button>` : ''}
                             </div>
                             <div class="${projectChecklistState.mobileColsOpen ? 'block' : 'hidden md:block'} space-y-2.5">
                                 <div class="flex flex-wrap items-center gap-1.5">
@@ -6590,12 +6877,12 @@
                                         </span>`).join('')}
                                 </div>
                                 <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                                    <input id="newChecklistColInput" type="text" placeholder="Tambah kolom tahapan baru... (mis: Storyline, Modeling, Grading)"
+                                    <input id="newChecklistColInput" type="text" placeholder="Tambah tahapan baru untuk ${esc(activeTaskTitle)}... (mis: Sketsa, Clean Lineart, Coloring, Render)"
                                         onkeydown="if(event.key==='Enter'){event.preventDefault();addChecklistColumn('${esc(activeSc)}');}"
                                         class="flex-1 px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs focus:bg-white focus:outline-none focus:border-[#0095FF]" />
                                     <button type="button" onclick="addChecklistColumn('${esc(activeSc)}')"
                                         class="px-4 py-2 rounded-xl bg-[#0095FF] hover:bg-[#0082E6] text-white text-xs font-bold transition cursor-pointer shrink-0">
-                                        + Tambah Kolom
+                                        + Tambah Tahapan
                                     </button>
                                 </div>
                             </div>
@@ -6675,7 +6962,7 @@
                         }
 
                         const renderMobileStudentCard = (s) => {
-                            const rowData = checklistRowMap[s.id] || { items: {}, notes: '', updated_by: '', updated_at: null };
+                            const rowData = getStuEntry(s);
                             const stuSubconc = s.sub_concentration || '';
                             const stuCanEdit = isAdminStaff || (stuSubconc && myPjSubconcs.includes(stuSubconc));
                             const stuCols = getStuCols(s);
@@ -6685,9 +6972,10 @@
                             const progPct = stuCols.length ? Math.round((doneCount / stuCols.length) * 100) : 0;
                             const mentorObj = s.mentor_id ? mentorMap[s.mentor_id] : null;
                             const notDoneList = stuCols.filter((c) => normalizeChecklistStatus(rowData.items?.[c]) !== 'done');
+                            const waTaskLabel = activeTask ? `"${activeTask.title}" (${stuSubconc || 'Animasi'})` : `(${stuSubconc || 'Animasi'})`;
                             const waText = notDoneList.length
-                                ? `Halo ${s.full_name}, update Project Update (${stuSubconc || 'Animasi'}) — tahapan yang belum Done: ${notDoneList.join(', ')}.${rowData.notes ? ` Notes: ${rowData.notes}` : ''} Mohon segera dilengkapi di Folder Google Drive ya.`
-                                : `Halo ${s.full_name}, selamat! Semua tahapan Project Update kamu sudah Done (100%) ✓`;
+                                ? `Halo ${s.full_name}, update Project Update ${waTaskLabel} — tahapan yang belum Done: ${notDoneList.join(', ')}.${rowData.notes ? ` Notes: ${rowData.notes}` : ''} Mohon segera dilengkapi di Folder Google Drive ya.`
+                                : `Halo ${s.full_name}, selamat! Semua tahapan Project Update ${waTaskLabel} kamu sudah Done (100%) ✓`;
                             const isOpen = projectChecklistState.openMobileStudentId === s.id;
 
                             const activePillMap = {
@@ -6858,7 +7146,7 @@
                             let globalRowIdx = 0;
                             const renderStudentRow = (s) => {
                                 globalRowIdx++;
-                                const rowData = checklistRowMap[s.id] || { items: {}, notes: '', updated_by: '', updated_at: null };
+                                const rowData = getStuEntry(s);
                                 const stuSubconc = s.sub_concentration || '';
                                 const stuCanEdit = isAdminStaff || (stuSubconc && myPjSubconcs.includes(stuSubconc));
                                 const stuCols = getStuCols(s);
@@ -6867,9 +7155,10 @@
                                 const progPct = stuCols.length ? Math.round((doneCount / stuCols.length) * 100) : 0;
                                 const mentorObj = s.mentor_id ? mentorMap[s.mentor_id] : null;
                                 const notDoneList = stuCols.filter((c) => normalizeChecklistStatus(rowData.items?.[c]) !== 'done');
+                                const waTaskLabel = activeTask ? `"${activeTask.title}" (${stuSubconc || 'Animasi'})` : `(${stuSubconc || 'Animasi'})`;
                                 const waText = notDoneList.length
-                                    ? `Halo ${s.full_name}, update Project Update (${stuSubconc || 'Animasi'}) — tahapan yang belum Done: ${notDoneList.join(', ')}.${rowData.notes ? ` Notes: ${rowData.notes}` : ''} Mohon segera dilengkapi di Folder Google Drive ya.`
-                                    : `Halo ${s.full_name}, selamat! Semua tahapan Project Update kamu sudah Done (100%) ✓`;
+                                    ? `Halo ${s.full_name}, update Project Update ${waTaskLabel} — tahapan yang belum Done: ${notDoneList.join(', ')}.${rowData.notes ? ` Notes: ${rowData.notes}` : ''} Mohon segera dilengkapi di Folder Google Drive ya.`
+                                    : `Halo ${s.full_name}, selamat! Semua tahapan Project Update ${waTaskLabel} kamu sudah Done (100%) ✓`;
 
                                 return `
                                     <tr class="hover:bg-[#F8FBFF] align-middle">
@@ -6983,7 +7272,7 @@
                                     <th rowspan="2" class="py-3 px-2.5 text-center align-middle bg-[#F7FAFF] border-r border-[#EDF1F7]">No. HP / WA</th>
                                     <th rowspan="2" class="py-3 px-2.5 text-center align-middle bg-[#F7FAFF] border-r border-[#EDF1F7]">Link Drive</th>
                                     <th rowspan="2" class="py-3 px-2.5 text-center align-middle bg-[#F7FAFF] border-r border-[#EDF1F7]">Pembimbing</th>`}
-                                    <th id="checklistStatusGroupTh" colspan="${activeCols.length}" class="py-2 px-3 text-center align-middle bg-[#E3F6F3] text-[#1D5E55] border-b border-r border-[#BBE9E2]">STATUS</th>
+                                    <th id="checklistStatusGroupTh" colspan="${activeCols.length}" class="py-2 px-3 text-center align-middle bg-[#E3F6F3] text-[#1D5E55] border-b border-r border-[#BBE9E2]">STATUS${activeTask ? ` — ${esc(activeTask.title)}` : ''}</th>
                                     <th rowspan="2" class="py-3 px-3.5 text-center align-middle bg-[#F7FAFF]">Notes / Catatan PJ</th>
                                 </tr>
                                 <tr class="border-b border-[#E2E8F0] bg-[#F2FBF9] text-xs font-bold text-[#1D5E55]">
@@ -7801,10 +8090,17 @@
             renderProjectTrackerBody();
         };
 
-        // ==================== CHECKLIST PJ SUB-KONSENTRASI HANDLERS ====================
+        // ==================== CHECKLIST PJ SUB-KONSENTRASI HANDLERS (PER TUGAS PROJECT) ====================
         global.setChecklistSubconc = function (sc) {
             projectChecklistState.subconc = sc === null || sc === undefined ? '' : String(sc);
             projectChecklistState.className = '';
+            projectChecklistScrollPos.left = 0;
+            renderProjectUpdateView();
+        };
+
+        global.setChecklistTask = function (taskId) {
+            projectChecklistState.taskId = taskId ? String(taskId) : '';
+            projectChecklistState.openMobileStudentId = null;
             projectChecklistScrollPos.left = 0;
             renderProjectUpdateView();
         };
@@ -7939,40 +8235,51 @@
         };
 
         global.renameChecklistColumn = async function (subconc, idx) {
-            const colsMap = { ...(projectDataCache.checklistColsMap || {}) };
-            const cur = Array.isArray(colsMap[subconc]) ? [...colsMap[subconc]] : [...DEFAULT_CHECKLIST_COLS];
+            const { activeTaskId, activeTask } = resolveActiveChecklistTask(projectDataCache.allTasks || [], subconc || projectChecklistState.subconc || '');
+            const cur = [...getChecklistColsForTask(projectDataCache.checklistColsMap || {}, subconc, activeTaskId)];
             const oldName = cur[idx];
             if (!oldName) return;
-            const nextRaw = prompt(`Ubah nama tahapan "${oldName}" (${subconc}):`, oldName);
+            const taskLabel = activeTask ? ` — ${activeTask.title}` : '';
+            const nextRaw = prompt(`Ubah nama tahapan "${oldName}" (${subconc}${taskLabel}):`, oldName);
             if (nextRaw === null) return;
             const newName = nextRaw.trim();
             if (!newName || newName === oldName) return;
             if (cur.some((c, i) => i !== idx && c.toLowerCase() === newName.toLowerCase())) {
-                showToast(`Tahapan "${newName}" sudah ada di ${subconc}.`);
+                showToast(`Tahapan "${newName}" sudah ada di tugas ini.`);
                 return;
             }
             cur[idx] = newName;
-            colsMap[subconc] = cur;
+            const colsMap = setChecklistColsForTask(projectDataCache.checklistColsMap || {}, subconc, activeTaskId, cur);
             const { error } = await saveChecklistColsMap(colsMap);
             if (error) { showToast(`Gagal mengubah nama tahapan: ${error.message}`); return; }
 
             // Pindahkan status & catatan revisi siswa dari nama kolom lama ke nama baru agar progres tidak hilang
             const rowMap = projectDataCache.checklistRowMap || {};
             const nowIso = new Date().toISOString();
-            const affectedStudents = (projectDataCache.allStudentsList || []).filter((s) => s.sub_concentration === subconc && (rowMap[s.id]?.items?.[oldName] !== undefined || rowMap[s.id]?.item_notes?.[oldName] !== undefined));
+            const updaterName = currentUser.full_name || currentUser.username || 'PJ Subkon';
+            const affectedStudents = (projectDataCache.allStudentsList || []).filter((s) => {
+                if (s.sub_concentration !== subconc) return false;
+                const entry = getChecklistEntryForTask(rowMap[s.id], activeTaskId, !activeTaskId);
+                return entry.items?.[oldName] !== undefined || entry.item_notes?.[oldName] !== undefined;
+            });
             for (const s of affectedStudents) {
                 const existing = rowMap[s.id];
-                const nextItems = { ...(existing.items || {}) };
+                const entry = getChecklistEntryForTask(existing, activeTaskId, !activeTaskId);
+                const nextItems = { ...(entry.items || {}) };
                 if (nextItems[oldName] !== undefined) {
                     nextItems[newName] = nextItems[oldName];
                     delete nextItems[oldName];
                 }
-                const nextItemNotes = { ...(existing.item_notes || {}) };
+                const nextItemNotes = { ...(entry.item_notes || {}) };
                 if (nextItemNotes[oldName] !== undefined) {
                     nextItemNotes[newName] = nextItemNotes[oldName];
                     delete nextItemNotes[oldName];
                 }
-                const nextRow = { ...existing, items: nextItems, item_notes: nextItemNotes, updated_at: nowIso };
+                const nextRow = mergeChecklistEntryForTask(existing, s.id, activeTaskId, {
+                    items: nextItems,
+                    item_notes: nextItemNotes,
+                    notes: entry.notes || ''
+                }, updaterName, nowIso);
                 rowMap[s.id] = nextRow;
                 await supabase.from('app_settings').upsert({
                     key: `${CHECKLIST_ROW_PREFIX}${s.id}`,
@@ -7987,13 +8294,13 @@
         };
 
         global.moveChecklistColumn = async function (subconc, idx, delta) {
-            const colsMap = { ...(projectDataCache.checklistColsMap || {}) };
-            const cur = Array.isArray(colsMap[subconc]) ? [...colsMap[subconc]] : [...DEFAULT_CHECKLIST_COLS];
+            const { activeTaskId } = resolveActiveChecklistTask(projectDataCache.allTasks || [], subconc || projectChecklistState.subconc || '');
+            const cur = [...getChecklistColsForTask(projectDataCache.checklistColsMap || {}, subconc, activeTaskId)];
             const targetIdx = idx + delta;
             if (targetIdx < 0 || targetIdx >= cur.length) return;
             const [item] = cur.splice(idx, 1);
             cur.splice(targetIdx, 0, item);
-            colsMap[subconc] = cur;
+            const colsMap = setChecklistColsForTask(projectDataCache.checklistColsMap || {}, subconc, activeTaskId, cur);
             const { error } = await saveChecklistColsMap(colsMap);
             if (error) { showToast(`Gagal mengurutkan kolom: ${error.message}`); return; }
             projectDataCache.checklistColsMap = colsMap;
@@ -8003,75 +8310,88 @@
         global.addChecklistColumn = async function (subconc) {
             const inp = document.getElementById('newChecklistColInput');
             const name = (inp?.value || '').trim();
-            if (!name || !subconc) { showToast('Tuliskan nama kolom tahapan terlebih dahulu.'); return; }
-            const colsMap = { ...(projectDataCache.checklistColsMap || {}) };
-            const cur = Array.isArray(colsMap[subconc]) ? [...colsMap[subconc]] : [...DEFAULT_CHECKLIST_COLS];
+            if (!name || !subconc) { showToast('Tuliskan nama tahapan terlebih dahulu.'); return; }
+            const { activeTaskId, activeTask } = resolveActiveChecklistTask(projectDataCache.allTasks || [], subconc || projectChecklistState.subconc || '');
+            const cur = [...getChecklistColsForTask(projectDataCache.checklistColsMap || {}, subconc, activeTaskId)];
             if (cur.some((c) => c.toLowerCase() === name.toLowerCase())) {
-                showToast(`Kolom "${name}" sudah ada.`);
+                showToast(`Tahapan "${name}" sudah ada pada tugas ini.`);
                 return;
             }
             cur.push(name);
-            colsMap[subconc] = cur;
+            const colsMap = setChecklistColsForTask(projectDataCache.checklistColsMap || {}, subconc, activeTaskId, cur);
             const { error } = await saveChecklistColsMap(colsMap);
-            if (error) { showToast(`Gagal menambah kolom: ${error.message}`); return; }
+            if (error) { showToast(`Gagal menambah tahapan: ${error.message}`); return; }
             projectDataCache.checklistColsMap = colsMap;
-            showToast(`Kolom "${name}" ditambahkan ke ${subconc} ✓`);
+            showToast(`Tahapan "${name}" ditambahkan ke ${activeTask ? activeTask.title : subconc} ✓`);
             renderProjectUpdateView();
         };
 
         global.removeChecklistColumn = async function (subconc, idx) {
-            const colsMap = { ...(projectDataCache.checklistColsMap || {}) };
-            const cur = Array.isArray(colsMap[subconc]) ? [...colsMap[subconc]] : [...DEFAULT_CHECKLIST_COLS];
+            const { activeTaskId, activeTask } = resolveActiveChecklistTask(projectDataCache.allTasks || [], subconc || projectChecklistState.subconc || '');
+            const cur = [...getChecklistColsForTask(projectDataCache.checklistColsMap || {}, subconc, activeTaskId)];
             const colName = cur[idx];
             if (!colName || cur.length <= 1) return;
-            if (!confirm(`Hapus kolom tahapan "${colName}" dari checklist ${subconc}?`)) return;
+            if (!confirm(`Hapus kolom tahapan "${colName}" dari ${activeTask ? `"${activeTask.title}"` : subconc}?`)) return;
             cur.splice(idx, 1);
-            colsMap[subconc] = cur;
+            const colsMap = setChecklistColsForTask(projectDataCache.checklistColsMap || {}, subconc, activeTaskId, cur);
             const { error } = await saveChecklistColsMap(colsMap);
             if (error) { showToast(`Gagal menghapus kolom: ${error.message}`); return; }
             projectDataCache.checklistColsMap = colsMap;
-            showToast(`Kolom "${colName}" dihapus.`);
+            showToast(`Tahapan "${colName}" dihapus.`);
             renderProjectUpdateView();
         };
 
-        global.syncChecklistColsFromTasks = async function (subconc) {
-            if (!subconc) return;
-            const matchedTitles = (projectDataCache.allTasks || [])
-                .filter((t) => !t.sub_concentration || t.sub_concentration === subconc)
-                .map((t) => String(t.title || '').trim())
-                .filter(Boolean);
-            if (!matchedTitles.length) {
-                showToast(`Belum ada tugas project untuk ${subconc}.`);
+        global.copyChecklistColsFromAnotherTask = async function (subconc, targetTaskId) {
+            if (!subconc || !targetTaskId) return;
+            const eligible = getEligibleTasksForChecklistTab(projectDataCache.allTasks || [], subconc).filter((t) => t.id !== targetTaskId);
+            if (!eligible.length) {
+                showToast('Belum ada tugas project lain untuk disalin tahapannya.');
                 return;
             }
-            if (!confirm(`Gunakan ${matchedTitles.length} judul tugas dari Project Tracker sebagai kolom tahapan checklist ${subconc}?`)) return;
-            const colsMap = { ...(projectDataCache.checklistColsMap || {}) };
-            colsMap[subconc] = [...new Set(matchedTitles)];
+            const colsMapCur = projectDataCache.checklistColsMap || {};
+            const menuLines = eligible.map((t, i) => {
+                const cols = getChecklistColsForTask(colsMapCur, subconc, t.id);
+                return `${i + 1}. ${t.title} (${cols.length} tahapan: ${cols.slice(0, 3).join(', ')}${cols.length > 3 ? '...' : ''})`;
+            }).join('\n');
+            const pickRaw = prompt(`Salin daftar kolom tahapan ke tugas aktif (${subconc}).\nMasukkan nomor tugas sumber:\n\n${menuLines}`, '1');
+            if (pickRaw === null) return;
+            const pickIdx = Number(pickRaw.trim()) - 1;
+            const srcTask = eligible[pickIdx];
+            if (!srcTask) {
+                showToast('Nomor tugas tidak valid.');
+                return;
+            }
+            const srcCols = [...getChecklistColsForTask(colsMapCur, subconc, srcTask.id)];
+            if (!srcCols.length) return;
+            const colsMap = setChecklistColsForTask(colsMapCur, subconc, targetTaskId, srcCols);
             const { error } = await saveChecklistColsMap(colsMap);
-            if (error) { showToast(`Gagal menyinkronkan kolom: ${error.message}`); return; }
+            if (error) { showToast(`Gagal menyalin tahapan: ${error.message}`); return; }
             projectDataCache.checklistColsMap = colsMap;
-            showToast(`Kolom tahapan ${subconc} disinkronkan dari Daftar Tugas ✓`);
+            showToast(`${srcCols.length} tahapan disalin dari "${srcTask.title}" ✓`);
             renderProjectUpdateView();
         };
+
+        global.syncChecklistColsFromTasks = global.copyChecklistColsFromAnotherTask;
 
         global.updateChecklistCell = async function (studentId, encodedCol, newVal, selectEl) {
             const colName = decodeURIComponent(encodedCol || '');
             if (!studentId || !colName) return;
+            const { eligible, activeTaskId } = resolveActiveChecklistTask(projectDataCache.allTasks || [], projectChecklistState.subconc || '');
+            const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
             const normVal = normalizeChecklistStatus(newVal);
             const stOpt = CHECKLIST_STATUS_OPTIONS.find((o) => o.value === normVal) || CHECKLIST_STATUS_OPTIONS[0];
             const rowMap = projectDataCache.checklistRowMap || {};
-            const existing = rowMap[studentId] || { student_id: studentId, items: {}, item_notes: {}, notes: '' };
-            const nextItems = { ...(existing.items || {}), [colName]: normVal };
-            const nextItemNotes = { ...(existing.item_notes || {}) };
+            const existing = rowMap[studentId] || { student_id: studentId, items: {}, item_notes: {}, notes: '', by_task: {} };
+            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
+            const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId));
+            const curEntry = getChecklistEntryForTask(existing, activeTaskId, allowLegacy);
+            const nextItems = { ...(curEntry.items || {}), [colName]: normVal };
             const nowIso = new Date().toISOString();
-            const nextRow = {
-                student_id: studentId,
+            const nextRow = mergeChecklistEntryForTask(existing, studentId, activeTaskId, {
                 items: nextItems,
-                item_notes: nextItemNotes,
-                notes: existing.notes || '',
-                updated_by: currentUser.full_name || currentUser.username || 'PJ Subkon',
-                updated_at: nowIso
-            };
+                item_notes: { ...(curEntry.item_notes || {}) },
+                notes: curEntry.notes || ''
+            }, currentUser.full_name || currentUser.username || 'PJ Subkon', nowIso);
 
             if (selectEl) {
                 selectEl.className = `w-full max-w-[126px] mx-auto block px-2.5 py-2 rounded-xl border text-xs font-extrabold text-center cursor-pointer focus:outline-none ${stOpt.cls}`;
@@ -8099,11 +8419,7 @@
                 if (normVal === 'revisi') {
                     const isMobileCards = global.innerWidth < 768 && projectChecklistState.mobileViewMode !== 'table';
                     if (isMobileCards) {
-                        const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
-                        const colsMap = projectDataCache.checklistColsMap || {};
-                        const stuCols = (stu?.sub_concentration && Array.isArray(colsMap[stu.sub_concentration]) && colsMap[stu.sub_concentration].length)
-                            ? colsMap[stu.sub_concentration]
-                            : DEFAULT_CHECKLIST_COLS;
+                        const stuCols = getChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId);
                         const colIdx = stuCols.indexOf(colName);
                         const ta = colIdx >= 0 ? document.getElementById(`ckStageNoteMob_${studentId}_${colIdx}`) : null;
                         if (ta) {
@@ -8121,22 +8437,24 @@
             const colName = decodeURIComponent(encodedCol || '');
             const inp = document.getElementById(inputId);
             if (!studentId || !colName || !inp) return;
+            const { eligible, activeTaskId } = resolveActiveChecklistTask(projectDataCache.allTasks || [], projectChecklistState.subconc || '');
+            const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
             const noteText = inp.value.trim();
             const rowMap = projectDataCache.checklistRowMap || {};
-            const existing = rowMap[studentId] || { student_id: studentId, items: {}, item_notes: {}, notes: '' };
-            const nextItemNotes = { ...(existing.item_notes || {}) };
+            const existing = rowMap[studentId] || { student_id: studentId, items: {}, item_notes: {}, notes: '', by_task: {} };
+            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
+            const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId));
+            const curEntry = getChecklistEntryForTask(existing, activeTaskId, allowLegacy);
+            const nextItemNotes = { ...(curEntry.item_notes || {}) };
             if (noteText) nextItemNotes[colName] = noteText;
             else delete nextItemNotes[colName];
 
             const nowIso = new Date().toISOString();
-            const nextRow = {
-                student_id: studentId,
-                items: { ...(existing.items || {}) },
+            const nextRow = mergeChecklistEntryForTask(existing, studentId, activeTaskId, {
+                items: { ...(curEntry.items || {}) },
                 item_notes: nextItemNotes,
-                notes: existing.notes || '',
-                updated_by: currentUser.full_name || currentUser.username || 'PJ Subkon',
-                updated_at: nowIso
-            };
+                notes: curEntry.notes || ''
+            }, currentUser.full_name || currentUser.username || 'PJ Subkon', nowIso);
 
             const prevLabel = btn ? btn.textContent : '';
             if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
@@ -8160,8 +8478,11 @@
         global.openChecklistStageNoteModal = function (studentId, encodedCol) {
             const colName = decodeURIComponent(encodedCol || '');
             if (!studentId || !colName) return;
+            const { eligible, activeTaskId, activeTask } = resolveActiveChecklistTask(projectDataCache.allTasks || [], projectChecklistState.subconc || '');
+            const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
             const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
-            const rowData = (projectDataCache.checklistRowMap || {})[studentId] || { items: {}, item_notes: {}, notes: '' };
+            const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId));
+            const rowData = getChecklistEntryForTask((projectDataCache.checklistRowMap || {})[studentId], activeTaskId, allowLegacy);
             const curNote = String(rowData.item_notes?.[colName] || '').trim();
 
             let modal = document.getElementById('anitrackStageNoteModal');
@@ -8178,6 +8499,7 @@
                         <div class="min-w-0">
                             <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#BE123C]">🔴 Catatan Revisi Khusus Tahapan</div>
                             <div class="text-sm font-extrabold text-[#1E293B] truncate mt-0.5">${esc(colName)}</div>
+                            ${activeTask ? `<div class="text-[11px] font-bold text-[#1D5E55] truncate">📂 ${esc(activeTask.title)}</div>` : ''}
                             <div class="text-xs text-slate-500 truncate">${esc(stu?.full_name || 'Siswa')} ${stu?.class_name ? `(${esc(stu.class_name)})` : ''}</div>
                         </div>
                         <button type="button" onclick="document.getElementById('anitrackStageNoteModal').classList.add('hidden')"
@@ -8210,26 +8532,25 @@
 
         global.markAllChecklistDone = async function (studentId) {
             if (!studentId) return;
+            const { eligible, activeTaskId, activeTask } = resolveActiveChecklistTask(projectDataCache.allTasks || [], projectChecklistState.subconc || '');
+            const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
             const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
-            const colsMap = projectDataCache.checklistColsMap || {};
-            const stuCols = (stu?.sub_concentration && Array.isArray(colsMap[stu.sub_concentration]) && colsMap[stu.sub_concentration].length)
-                ? colsMap[stu.sub_concentration]
-                : DEFAULT_CHECKLIST_COLS;
-            if (!confirm(`Tandai semua ${stuCols.length} tahapan milik ${stu?.full_name || 'siswa ini'} menjadi DONE?`)) return;
+            const stuCols = getChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId);
+            const taskLabel = activeTask ? ` pada tugas "${activeTask.title}"` : '';
+            if (!confirm(`Tandai semua ${stuCols.length} tahapan milik ${stu?.full_name || 'siswa ini'}${taskLabel} menjadi DONE?`)) return;
 
             const rowMap = projectDataCache.checklistRowMap || {};
-            const existing = rowMap[studentId] || { student_id: studentId, items: {}, item_notes: {}, notes: '' };
-            const nextItems = { ...(existing.items || {}) };
+            const existing = rowMap[studentId] || { student_id: studentId, items: {}, item_notes: {}, notes: '', by_task: {} };
+            const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId));
+            const curEntry = getChecklistEntryForTask(existing, activeTaskId, allowLegacy);
+            const nextItems = { ...(curEntry.items || {}) };
             stuCols.forEach((c) => { nextItems[c] = 'done'; });
             const nowIso = new Date().toISOString();
-            const nextRow = {
-                student_id: studentId,
+            const nextRow = mergeChecklistEntryForTask(existing, studentId, activeTaskId, {
                 items: nextItems,
-                item_notes: { ...(existing.item_notes || {}) },
-                notes: existing.notes || '',
-                updated_by: currentUser.full_name || currentUser.username || 'PJ Subkon',
-                updated_at: nowIso
-            };
+                item_notes: { ...(curEntry.item_notes || {}) },
+                notes: curEntry.notes || ''
+            }, currentUser.full_name || currentUser.username || 'PJ Subkon', nowIso);
 
             const { error } = await supabase.from('app_settings').upsert({
                 key: `${CHECKLIST_ROW_PREFIX}${studentId}`,
@@ -8249,18 +8570,20 @@
         global.saveChecklistNote = async function (studentId, btn, customInputId) {
             const inp = document.getElementById(customInputId || `ckNote_${studentId}`);
             if (!inp) return;
+            const { eligible, activeTaskId } = resolveActiveChecklistTask(projectDataCache.allTasks || [], projectChecklistState.subconc || '');
+            const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
             const noteText = inp.value.trim();
             const rowMap = projectDataCache.checklistRowMap || {};
-            const existing = rowMap[studentId] || { student_id: studentId, items: {}, item_notes: {}, notes: '' };
+            const existing = rowMap[studentId] || { student_id: studentId, items: {}, item_notes: {}, notes: '', by_task: {} };
+            const stu = (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
+            const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(projectDataCache.checklistColsMap || {}, stu?.sub_concentration || '', activeTaskId));
+            const curEntry = getChecklistEntryForTask(existing, activeTaskId, allowLegacy);
             const nowIso = new Date().toISOString();
-            const nextRow = {
-                student_id: studentId,
-                items: { ...(existing.items || {}) },
-                item_notes: { ...(existing.item_notes || {}) },
-                notes: noteText,
-                updated_by: currentUser.full_name || currentUser.username || 'PJ Subkon',
-                updated_at: nowIso
-            };
+            const nextRow = mergeChecklistEntryForTask(existing, studentId, activeTaskId, {
+                items: { ...(curEntry.items || {}) },
+                item_notes: { ...(curEntry.item_notes || {}) },
+                notes: noteText
+            }, currentUser.full_name || currentUser.username || 'PJ Subkon', nowIso);
             const prevLabel = btn ? btn.textContent : 'Simpan';
             if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
             const { error } = await supabase.from('app_settings').upsert({
@@ -8299,12 +8622,14 @@
         };
 
         function buildChecklistExportMeta() {
-            const { allStudentsList = [], studentList = [] } = projectDataCache;
+            const { allStudentsList = [], studentList = [], allTasks = [] } = projectDataCache;
             const isAdminStaff = isAnyAdmin(currentUser);
             const curTab = projectChecklistState.subconc || '';
             const clsFilter = projectChecklistState.className || '';
             const cleanSlug = (str) => String(str || '').trim().replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
             const mentorShort = cleanSlug((currentUser.full_name || currentUser.username || 'Guru').split(/\s+/).slice(0, 2).join(' '));
+            const { eligible, activeTaskId, activeTask } = resolveActiveChecklistTask(allTasks, curTab);
+            const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
 
             const subconcsToBuild = SUBCONCS.includes(curTab)
                 ? [curTab]
@@ -8315,12 +8640,14 @@
                         : SUBCONCS));
 
             const getSourceStudentsForSubconc = (sc) => {
+                if (activeTask?.sub_concentration && activeTask.sub_concentration !== sc) return [];
                 const useAll = expectedRole === 'superadmin' || isAdminStaff || myPjSubconcs.includes(sc);
                 const pool = useAll ? allStudentsList : studentList;
                 return pool.filter((s) => s.sub_concentration === sc && (!clsFilter || s.class_name === clsFilter));
             };
 
             const parts = [];
+            if (activeTask?.title) parts.push(cleanSlug(activeTask.title).slice(0, 28));
             if (SUBCONCS.includes(curTab)) {
                 parts.push(cleanSlug(curTab));
                 if (!isAdminStaff && expectedRole === 'mentor' && !myPjSubconcs.includes(curTab)) {
@@ -8349,6 +8676,9 @@
             return {
                 subconcsToBuild,
                 getSourceStudentsForSubconc,
+                activeTaskId,
+                activeTask,
+                activeTaskIdx,
                 scopeSlug: parts.filter(Boolean).join('_') || 'Semua-Subkon'
             };
         }
@@ -8358,15 +8688,16 @@
             const { checklistColsMap = {}, checklistRowMap = {} } = projectDataCache;
             const statusText = Object.fromEntries(CHECKLIST_STATUS_OPTIONS.map((o) => [o.value, o.label]));
             const wb = global.XLSX.utils.book_new();
-            const { subconcsToBuild, getSourceStudentsForSubconc, scopeSlug } = buildChecklistExportMeta();
+            const { subconcsToBuild, getSourceStudentsForSubconc, activeTaskId, activeTask, activeTaskIdx, scopeSlug } = buildChecklistExportMeta();
 
             subconcsToBuild.forEach((sc) => {
-                const cols = checklistColsMap[sc] || DEFAULT_CHECKLIST_COLS;
+                const cols = getChecklistColsForTask(checklistColsMap, sc, activeTaskId);
                 const scStudents = getSourceStudentsForSubconc(sc);
                 let rows = [];
                 if (scStudents.length) {
                     rows = scStudents.map((s, i) => {
-                        const rd = checklistRowMap[s.id] || { items: {}, notes: '' };
+                        const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(checklistColsMap, sc, activeTaskId));
+                        const rd = getChecklistEntryForTask(checklistRowMap[s.id], activeTaskId, allowLegacy);
                         const obj = {
                             No: i + 1,
                             'Nama Siswa': s.full_name,
@@ -8398,11 +8729,12 @@
             });
 
             const guideRows = [
+                { Kolom: 'Tugas Project Aktif', Wajib: 'Info', Keterangan: activeTask ? `${activeTask.title} (${activeTask.pipeline_stage || '-'})` : 'Umum' },
                 { Kolom: 'Nama Siswa / Username', Wajib: 'YA', Keterangan: 'Dipakai sistem untuk mencocokkan akun siswa otomatis (jangan ubah Username).' },
                 { Kolom: 'Kelas', Wajib: 'Info', Keterangan: 'Informasi kelas siswa (otomatis terisi).' },
                 { Kolom: 'Link Google Drive', Wajib: 'Opsional', Keterangan: 'Jika diisi link https://..., otomatis memperbarui Link Folder Google Drive Project siswa.' },
-                { Kolom: 'Kolom Tahapan (Idea & Konsep, Storyboard, dst.)', Wajib: 'YA', Keterangan: 'Isi status dengan salah satu: None, WIP, Revisi, atau Done.' },
-                { Kolom: 'Notes', Wajib: 'Opsional', Keterangan: 'Catatan / masukan dari PJ Sub-Konsentrasi untuk siswa tersebut.' }
+                { Kolom: 'Kolom Tahapan', Wajib: 'YA', Keterangan: 'Isi status dengan salah satu: None, WIP, Revisi, atau Done.' },
+                { Kolom: 'Notes', Wajib: 'Opsional', Keterangan: 'Catatan / masukan dari PJ Sub-Konsentrasi untuk siswa tersebut pada tugas ini.' }
             ];
             global.XLSX.utils.book_append_sheet(wb, makeWorksheet(guideRows, [38, 12, 72]), 'Panduan Pengisian');
 
@@ -8419,7 +8751,9 @@
             try {
                 const buf = await file.arrayBuffer();
                 const wb = global.XLSX.read(buf, { type: 'array' });
-                const { allStudentsList = [], checklistColsMap = {}, checklistRowMap = {} } = projectDataCache;
+                const { allStudentsList = [], allTasks = [], checklistColsMap = {}, checklistRowMap = {} } = projectDataCache;
+                const { eligible, activeTaskId, activeTask } = resolveActiveChecklistTask(allTasks, projectChecklistState.subconc || '');
+                const activeTaskIdx = eligible.findIndex((t) => t.id === activeTaskId);
                 const byName = Object.fromEntries(allStudentsList.map((s) => [(s.full_name || '').trim().toLowerCase(), s]));
                 const byUser = Object.fromEntries(allStudentsList.map((s) => [(s.username || '').trim().toLowerCase(), s]));
 
@@ -8432,7 +8766,6 @@
                     const aoa = global.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
                     if (!aoa.length) return;
 
-                    // Deteksi header 1-baris (sheet 2D) atau 2-baris bertingkat (sheet 3D: R1 punya STATUS, R2 punya nama tahapan)
                     let headerRowIdx = 0;
                     for (let r = 0; r < Math.min(5, aoa.length); r++) {
                         const rowStr = (aoa[r] || []).map(normKey);
@@ -8465,7 +8798,7 @@
                     headers.forEach((h, idx) => {
                         if (ignoredCols.has(idx) || !h) return;
                         const nk = normKey(h);
-                        if (['no', 'nis', 'nisn', 'kelas', 'nohp', 'nowa', 'hp', 'wa', 'whatsapp', 'progress', 'progres', 'pembimbing', 'subkonsentrasi', 'diupdateoleh'].includes(nk)) return;
+                        if (['no', 'nis', 'nisn', 'kelas', 'nohp', 'nowa', 'hp', 'wa', 'whatsapp', 'progress', 'progres', 'pembimbing', 'subkonsentrasi', 'diupdateoleh', 'tugasproject'].includes(nk)) return;
                         statusCols.push({ idx, name: h });
                     });
 
@@ -8480,7 +8813,7 @@
 
                         const driveVal = driveIdx >= 0 ? String(row[driveIdx] || '').trim() : '';
                         const noteVal = notesIdx >= 0 ? String(row[notesIdx] || '').trim() : '';
-                        const stuCols = (stu.sub_concentration && checklistColsMap[stu.sub_concentration]) || DEFAULT_CHECKLIST_COLS;
+                        const stuCols = getChecklistColsForTask(checklistColsMap, stu.sub_concentration || '', activeTaskId);
                         const colLookup = Object.fromEntries(stuCols.map((c) => [normKey(c), c]));
 
                         const items = {};
@@ -8508,7 +8841,8 @@
 
                 const driveCnt = matched.filter((m) => m.driveUrl).length;
                 const statusCnt = matched.filter((m) => Object.keys(m.items).length > 0 || m.note).length;
-                if (!confirm(`Ditemukan ${matched.length} siswa cocok dari "${file.name}":\n• ${driveCnt} Link Google Drive\n• ${statusCnt} data status / Notes\n\nImpor dan simpan ke Project Update sekarang?`)) {
+                const taskPromptLabel = activeTask ? `\n📂 Tugas Project Tujuan: "${activeTask.title}"` : '';
+                if (!confirm(`Ditemukan ${matched.length} siswa cocok dari "${file.name}":${taskPromptLabel}\n• ${driveCnt} Link Google Drive\n• ${statusCnt} data status / Notes\n\nImpor dan simpan ke Project Update sekarang?`)) {
                     inp.value = '';
                     return;
                 }
@@ -8524,14 +8858,14 @@
                             await supabase.from('profiles').update({ project_drive_url: entry.driveUrl }).eq('id', entry.stu.id);
                         }
                         if (Object.keys(entry.items).length > 0 || entry.note) {
-                            const existing = checklistRowMap[entry.stu.id] || { items: {}, notes: '' };
-                            const nextRow = {
-                                student_id: entry.stu.id,
-                                items: { ...(existing.items || {}), ...entry.items },
-                                notes: entry.note || existing.notes || '',
-                                updated_by: updaterName,
-                                updated_at: nowIso
-                            };
+                            const existing = checklistRowMap[entry.stu.id] || { student_id: entry.stu.id, items: {}, item_notes: {}, notes: '', by_task: {} };
+                            const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(checklistColsMap, entry.stu.sub_concentration || '', activeTaskId));
+                            const curEntry = getChecklistEntryForTask(existing, activeTaskId, allowLegacy);
+                            const nextRow = mergeChecklistEntryForTask(existing, entry.stu.id, activeTaskId, {
+                                items: { ...(curEntry.items || {}), ...entry.items },
+                                item_notes: { ...(curEntry.item_notes || {}) },
+                                notes: entry.note || curEntry.notes || ''
+                            }, updaterName, nowIso);
                             await supabase.from('app_settings').upsert({
                                 key: `${CHECKLIST_ROW_PREFIX}${entry.stu.id}`,
                                 value: JSON.stringify(nextRow),
@@ -8556,15 +8890,16 @@
             const mentorMap = Object.fromEntries(mentorsList.map((m) => [m.id, m.full_name]));
             const statusText = Object.fromEntries(CHECKLIST_STATUS_OPTIONS.map((o) => [o.value, o.label]));
             const wb = global.XLSX.utils.book_new();
-            const { subconcsToBuild, getSourceStudentsForSubconc, scopeSlug } = buildChecklistExportMeta();
+            const { subconcsToBuild, getSourceStudentsForSubconc, activeTaskId, activeTask, activeTaskIdx, scopeSlug } = buildChecklistExportMeta();
 
             let sheetAdded = 0;
             subconcsToBuild.forEach((sc) => {
-                const cols = checklistColsMap[sc] || DEFAULT_CHECKLIST_COLS;
+                const cols = getChecklistColsForTask(checklistColsMap, sc, activeTaskId);
                 const scStudents = getSourceStudentsForSubconc(sc);
                 if (!scStudents.length && subconcsToBuild.length > 1) return;
                 const rows = scStudents.map((s, i) => {
-                    const rd = checklistRowMap[s.id] || { items: {}, notes: '' };
+                    const allowLegacy = !activeTaskId || (activeTaskIdx === 0 && !hasCustomChecklistColsForTask(checklistColsMap, sc, activeTaskId));
+                    const rd = getChecklistEntryForTask(checklistRowMap[s.id], activeTaskId, allowLegacy);
                     const doneCnt = cols.filter((c) => normalizeChecklistStatus(rd.items?.[c]) === 'done').length;
                     const pct = cols.length ? Math.round((doneCnt / cols.length) * 100) : 0;
                     const obj = {
@@ -8573,13 +8908,16 @@
                         Username: `@${s.username}`,
                         Kelas: s.class_name || '-',
                         'Sub-Konsentrasi': sc,
+                        'Tugas Project': activeTask?.title || '-',
                         Progress: `${doneCnt}/${cols.length} (${pct}%)`,
                         'No. HP': formatWhatsappDisplay(s.whatsapp_number) || '-',
                         'Link Google Drive': s.project_drive_url || '-',
                         Pembimbing: (s.mentor_id && mentorMap[s.mentor_id]) || '-'
                     };
                     cols.forEach((c) => {
-                        obj[c] = statusText[normalizeChecklistStatus(rd.items?.[c])] || 'None';
+                        const stLbl = statusText[normalizeChecklistStatus(rd.items?.[c])] || 'None';
+                        const sn = String(rd.item_notes?.[c] || '').trim();
+                        obj[c] = sn ? `${stLbl} (${sn})` : stLbl;
                     });
                     obj.Notes = rd.notes || '';
                     obj['Diupdate Oleh'] = rd.updated_by || '';
@@ -9276,6 +9614,12 @@
         saveChecklistColsMap,
         parseChecklistRowMap,
         normalizeChecklistStatus,
+        getChecklistColsForTask,
+        hasCustomChecklistColsForTask,
+        setChecklistColsForTask,
+        getChecklistEntryForTask,
+        mergeChecklistEntryForTask,
+        getStudentProjectUpdateGroups,
         formatStudentProjectUpdateText,
         formatFeedbackWithImages,
         stripFeedbackImageTags,

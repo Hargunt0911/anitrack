@@ -1693,7 +1693,7 @@
         </nav>
     </div>
 
-    <script src="./anitrack-core.js?v=20261128f"></script>
+    <script src="./anitrack-core.js?v=20261130a"></script>
     <script>
         (function () {
             const A = window.AniTrack;
@@ -2934,13 +2934,6 @@
                 upcoming.sort((a, b) => a.diffDays - b.diffDays);
 
                 const sc = s.sub_concentration || '';
-                const cols = (sc && Array.isArray(waSimCache.colsMap[sc]) && waSimCache.colsMap[sc].length) ? waSimCache.colsMap[sc] : A.DEFAULT_CHECKLIST_COLS;
-                const rd = waSimCache.rowMap[s.id] || { items: {}, notes: '' };
-                const normCk = (v) => { const x = String(v || '').toLowerCase(); return x === 'done' || x === 'selesai' || x === 'acc' ? 'done' : (x === 'revisi' ? 'revisi' : (x === 'wip' || x === 'proses' ? 'wip' : 'none')); };
-                const ckLbl = { none: 'None', wip: 'WIP', revisi: 'Revisi', done: 'Done' };
-                const doneCk = cols.filter((c) => normCk(rd.items?.[c]) === 'done').length;
-                const pctCk = cols.length ? Math.round((doneCk / cols.length) * 100) : 0;
-
                 const lines = [
                     '📌 *UPDATE PROGRES ANITRACK*',
                     `👤 *${s.full_name}* (@${s.username})`,
@@ -2949,13 +2942,7 @@
                     ''
                 ];
                 if (cmd !== 'tugas' && cmd !== 'deadline') {
-                    lines.push(`📊 *PROJECT UPDATE (${sc || 'Animasi'} — ${doneCk}/${cols.length} Done • ${pctCk}%):*`);
-                    cols.forEach((c) => {
-                        const st = normCk(rd.items?.[c]);
-                        const ic = st === 'done' ? '✅' : (st === 'revisi' ? '🔴' : (st === 'wip' ? '🟡' : '⚪'));
-                        lines.push(`${ic} ${c}: *${ckLbl[st]}*`);
-                    });
-                    if (rd.notes && String(rd.notes).trim()) lines.push(`📝 Notes PJ Subkon: _${String(rd.notes).trim()}_`);
+                    lines.push(A.formatStudentProjectUpdateText(s, waSimCache.colsMap || {}, waSimCache.rowMap || {}, waSimCache.tasks || []));
                     lines.push('');
                 }
                 lines.push('📝 *DAILY TASK HARI INI:*');

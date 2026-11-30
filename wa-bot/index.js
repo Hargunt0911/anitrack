@@ -206,28 +206,91 @@ function normalizeChecklistStatus(raw) {
   return 'none';
 }
 
-function formatProjectUpdateBlock(student, colsMap, rowMap) {
+const STAGE_ORDER = { 'Pre-Production': 1, 'Production': 2, 'Post-Production': 3 };
+
+function getChecklistColsForTaskBot(colsMap, subconc, taskId) {
+  const byTask = (colsMap && colsMap.by_task && typeof colsMap.by_task === 'object') ? colsMap.by_task : {};
+  if (taskId) {
+    const scKey = subconc ? `${taskId}::${subconc}` : '';
+    if (scKey && Array.isArray(byTask[scKey]) && byTask[scKey].length) return byTask[scKey];
+    if (Array.isArray(byTask[taskId]) && byTask[taskId].length) return byTask[taskId];
+  }
+  if (subconc && Array.isArray(colsMap && colsMap[subconc]) && colsMap[subconc].length) return colsMap[subconc];
+  return DEFAULT_CHECKLIST_COLS;
+}
+
+function formatProjectUpdateBlock(student, colsMap, rowMap, tasks = [], focusTaskIds = null) {
   if (!student) return '';
   const sc = student.sub_concentration || '';
-  const cols = (sc && Array.isArray(colsMap[sc]) && colsMap[sc].length) ? colsMap[sc] : DEFAULT_CHECKLIST_COLS;
-  const rd = rowMap[student.id] || { items: {}, notes: '' };
+  const rd = (rowMap && rowMap[student.id]) || { items: {}, item_notes: {}, notes: '', by_task: {} };
+  const byTask = (rd.by_task && typeof rd.by_task === 'object') ? rd.by_task : {};
+  const hasAnyByTask = Object.keys(byTask).length > 0;
+  const legacyItems = (rd.items && typeof rd.items === 'object') ? rd.items : {};
+  const legacyNotes = (rd.item_notes && typeof rd.item_notes === 'object') ? rd.item_notes : {};
+  const hasLegacyContent = Object.values(legacyItems).some((v) => normalizeChecklistStatus(v) !== 'none')
+    || Object.keys(legacyNotes).length > 0
+    || Boolean(rd.notes && String(rd.notes).trim());
+
+  const sortedTasks = [...(tasks || [])]
+    .filter((t) => !sc || !t.sub_concentration || t.sub_concentration === sc)
+    .sort((a, b) => (STAGE_ORDER[a.pipeline_stage] || 9) - (STAGE_ORDER[b.pipeline_stage] || 9));
+
   const labelMap = { none: 'None', wip: 'WIP', revisi: 'Revisi', done: 'Done' };
-  let doneCnt = 0;
-  cols.forEach((c) => {
-    if (normalizeChecklistStatus(rd.items && rd.items[c]) === 'done') doneCnt++;
-  });
-  const pct = cols.length ? Math.round((doneCnt / cols.length) * 100) : 0;
-  const lines = [`📊 *PROJECT UPDATE (${sc || 'Animasi'} — ${doneCnt}/${cols.length} Done • ${pct}%):*`];
-  cols.forEach((c) => {
-    const st = normalizeChecklistStatus(rd.items && rd.items[c]);
-    const icon = st === 'done' ? '✅' : (st === 'revisi' ? '🔴' : (st === 'wip' ? '🟡' : '⚪'));
-    const sn = rd.item_notes && rd.item_notes[c] ? String(rd.item_notes[c]).trim() : '';
-    lines.push(`${icon} ${c}: *${labelMap[st] || 'None'}*${sn ? `\n   ↳ _Revisi: ${sn}_` : ''}`);
-  });
-  if (rd.notes && String(rd.notes).trim()) {
-    lines.push(`📝 Notes PJ Subkon: _${String(rd.notes).trim()}_`);
+  const groups = [];
+
+  if (sortedTasks.length) {
+    sortedTasks.forEach((t, idx) => {
+      const cols = getChecklistColsForTaskBot(colsMap, sc, t.id);
+      const hasCustomCols = Boolean(colsMap && colsMap.by_task && ((sc && Array.isArray(colsMap.by_task[`${t.id}::${sc}`])) || Array.isArray(colsMap.by_task[t.id])));
+      const useLegacy = !hasAnyByTask && hasLegacyContent && idx === 0 && !hasCustomCols;
+      const entry = byTask[t.id] || (useLegacy ? rd : { items: {}, item_notes: {}, notes: '' });
+      const items = (entry.items && typeof entry.items === 'object') ? entry.items : {};
+      const itemNotes = (entry.item_notes && typeof entry.item_notes === 'object') ? entry.item_notes : {};
+      let doneCnt = 0;
+      let hasData = Boolean(entry.notes && String(entry.notes).trim()) || Object.keys(itemNotes).length > 0;
+      cols.forEach((c) => {
+        const st = normalizeChecklistStatus(items[c]);
+        if (st === 'done') doneCnt++;
+        if (st !== 'none') hasData = true;
+      });
+      const pct = cols.length ? Math.round((doneCnt / cols.length) * 100) : 0;
+      groups.push({ taskId: t.id, title: t.title || 'Tugas Project', cols, items, itemNotes, notes: entry.notes || '', doneCnt, pct, hasData });
+    });
+  } else {
+    const cols = getChecklistColsForTaskBot(colsMap, sc, '');
+    let doneCnt = 0;
+    cols.forEach((c) => { if (normalizeChecklistStatus(legacyItems[c]) === 'done') doneCnt++; });
+    const pct = cols.length ? Math.round((doneCnt / cols.length) * 100) : 0;
+    groups.push({ taskId: '', title: sc || 'Animasi', cols, items: legacyItems, itemNotes: legacyNotes, notes: rd.notes || '', doneCnt, pct, hasData: hasLegacyContent });
   }
-  return lines.join('\n');
+
+  const totalStages = groups.reduce((acc, g) => acc + g.cols.length, 0);
+  const totalDone = groups.reduce((acc, g) => acc + g.doneCnt, 0);
+  const overallPct = totalStages ? Math.round((totalDone / totalStages) * 100) : 0;
+
+  let groupsToShow = groups;
+  if (Array.isArray(focusTaskIds) && focusTaskIds.length && groups.length > 1) {
+    const focusSet = new Set(focusTaskIds);
+    const focused = groups.filter((g) => focusSet.has(g.taskId) || g.hasData);
+    if (focused.length) groupsToShow = focused;
+  }
+
+  const lines = [`📊 *PROJECT UPDATE (${sc || 'Animasi'} — ${totalDone}/${totalStages} Done • ${overallPct}%):*`];
+  groupsToShow.forEach((grp, idx) => {
+    if (groupsToShow.length > 1 || grp.taskId) {
+      lines.push(`\n*${idx + 1}. ${grp.title}* (${grp.doneCnt}/${grp.cols.length} Done • ${grp.pct}%)`);
+    }
+    grp.cols.forEach((c) => {
+      const st = normalizeChecklistStatus(grp.items[c]);
+      const icon = st === 'done' ? '✅' : (st === 'revisi' ? '🔴' : (st === 'wip' ? '🟡' : '⚪'));
+      const sn = grp.itemNotes[c] ? String(grp.itemNotes[c]).trim() : '';
+      lines.push(`${icon} ${c}: *${labelMap[st] || 'None'}*${sn ? `\n   ↳ _Revisi: ${sn}_` : ''}`);
+    });
+    if (grp.notes && String(grp.notes).trim()) {
+      lines.push(`📝 Notes PJ: _${String(grp.notes).trim()}_`);
+    }
+  });
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function renderWaTemplateBot(template, vars) {
@@ -347,6 +410,7 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
 
         if (diffDays < 0) {
           overdueList.push({
+            id: t.id,
             title: t.title,
             dueDate: String(t.due_date).slice(0, 10),
             lateDays: Math.abs(diffDays),
@@ -354,6 +418,7 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
           });
         } else if (diffDays <= 2) {
           upcomingList.push({
+            id: t.id,
             title: t.title,
             dueDate: String(t.due_date).slice(0, 10),
             diffDays,
@@ -397,7 +462,8 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
       const overdueBlock = overdueLines.join('\n');
       const upcomingBlock = upcomingLines.join('\n');
       const combinedTasks = [overdueBlock, upcomingBlock].filter(Boolean).join('\n\n');
-      const projectUpdateBlock = formatProjectUpdateBlock(s, checklistColsMap, checklistRowMap);
+      const focusTaskIds = [...overdueList, ...upcomingList].map((item) => item.id).filter(Boolean);
+      const projectUpdateBlock = formatProjectUpdateBlock(s, checklistColsMap, checklistRowMap, tasks, focusTaskIds);
       const mentorLine = mentor
         ? `👨‍🏫 Pembimbing: *${mentor.full_name}*${formatWaLocal(mentor.whatsapp_number) !== '-' ? ` (WA: ${formatWaLocal(mentor.whatsapp_number)})` : ''}`
         : '';
@@ -644,7 +710,7 @@ async function buildStudentProgressReply(student, allProfiles, tasks, subs, cols
   ];
 
   if (mode !== 'tasks_only') {
-    lines.push(formatProjectUpdateBlock(student, colsMap, rowMap));
+    lines.push(formatProjectUpdateBlock(student, colsMap, rowMap, tasks));
     lines.push('');
   }
 
