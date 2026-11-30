@@ -24,7 +24,7 @@ Dokumen ini menjadi ringkasan konteks proyek **AniTrack (SMKN 4 Malang — Jurus
   - *(Pemantauan Orang Tua/Wali dilakukan langsung via **WhatsApp Bot** dengan perintah `cek <nama/username>`, halaman `pantau.html` dihapus agar tidak duplikat.)*
 - **Core & PWA**:
   - `anitrack-core.js` — Engine bersama: autentikasi token sesi `x-anitrack-session`, Dark/Light mode (`color-scheme` + native status bar sync), Mobile UI responsive polish, Mobile Card 1-Tap Editor untuk *Project Update* per Tugas Project + *Catatan Revisi per tahapan*, PDF rapor, PWA installer.
-  - `manifest.json` & `sw.js` — Dukungan PWA untuk **iPhone (Safari → Share → Tambahkan ke Layar Utama)** dan Android Chrome (Network-First, aman untuk data live Supabase).
+  - `manifest.json` & `sw.js` — Dukungan PWA untuk **iPhone (Safari → Share → Tambahkan ke Layar Utama)** dan Android Chrome/APK WebView (Network-First + `cache: 'no-cache'` untuk HTML/JS + **Silent Foreground Auto-Refresh** saat `sw.js` diperbarui tanpa mengganggu saat mengetik).
 - **Aplikasi Android (`.apk`)**:
   - `mobile-app/capacitor.config.json` — Membungkus langsung `https://anitrack.republikanimasi.my.id` (update web otomatis tampil di APK tanpa instal ulang; link WA/Drive membuka aplikasi bawaan HP).
   - `mobile-app/scripts/prepare-assets.mjs` — Membuat ikon aplikasi PNG transparan murni (full-scale 100%, tanpa frame putih/hitam), splash logo 1:1 anti-gepeng, serta ikon notifikasi full-color + siluet status bar dari `logo-anitrack.png`.

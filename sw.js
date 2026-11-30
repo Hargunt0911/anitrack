@@ -1,5 +1,5 @@
 // AniTrack PWA Service Worker — Network-First App Shell (Safe for Supabase & Live Updates)
-const CACHE_NAME = 'anitrack-shell-v20261130g';
+const CACHE_NAME = 'anitrack-shell-v20261130h';
 const APP_SHELL = [
     './',
     './index.html',
@@ -37,8 +37,13 @@ self.addEventListener('fetch', (event) => {
     // Hanya cache file statis dari origin sendiri — jangan pernah intercept API Supabase / Google Apps Script
     if (url.origin !== self.location.origin) return;
 
+    const isDocOrScript = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('.js');
+    const netReq = isDocOrScript
+        ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'follow' })
+        : req;
+
     event.respondWith(
-        fetch(req)
+        fetch(netReq)
             .then((res) => {
                 if (res && res.status === 200 && res.type === 'basic') {
                     const copy = res.clone();

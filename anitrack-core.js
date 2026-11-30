@@ -2436,7 +2436,71 @@
             const proto = global.location?.protocol || '';
             const host = global.location?.hostname || '';
             if (proto === 'https:' || host === 'localhost' || host === '127.0.0.1') {
-                global.navigator.serviceWorker.register('./sw.js').catch(() => {});
+                const sw = global.navigator.serviceWorker;
+                const hadController = Boolean(sw.controller);
+                let swReg = null;
+                let reloadingForUpdate = false;
+                let pendingSilentReload = false;
+                let lastUpdateCheckMs = 0;
+
+                const isUserBusyEditing = () => {
+                    const ae = document.activeElement;
+                    if (ae && (['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName) || ae.isContentEditable)) {
+                        return true;
+                    }
+                    if (document.querySelector('[role="dialog"], [id$="Modal"]:not(.hidden)')) {
+                        return true;
+                    }
+                    return false;
+                };
+
+                const triggerSilentReload = () => {
+                    if (reloadingForUpdate) return;
+                    try {
+                        const lastReload = Number(sessionStorage.getItem('anitrack_sw_reloaded_at') || 0);
+                        if (Date.now() - lastReload < 15000) return;
+                    } catch { /* ignore */ }
+                    if (isUserBusyEditing()) {
+                        pendingSilentReload = true;
+                        showToast('Pembaruan terbaru siap — akan aktif otomatis saat kembali ke aplikasi ✓');
+                        return;
+                    }
+                    reloadingForUpdate = true;
+                    pendingSilentReload = false;
+                    try { sessionStorage.setItem('anitrack_sw_reloaded_at', String(Date.now())); } catch { /* ignore */ }
+                    global.location.reload();
+                };
+
+                const checkWebUpdate = () => {
+                    if (pendingSilentReload && !isUserBusyEditing()) {
+                        triggerSilentReload();
+                        return;
+                    }
+                    if (!swReg) return;
+                    const now = Date.now();
+                    if (now - lastUpdateCheckMs < 30000) return;
+                    lastUpdateCheckMs = now;
+                    swReg.update().catch(() => {});
+                };
+
+                sw.addEventListener('controllerchange', () => {
+                    if (!hadController) return;
+                    triggerSilentReload();
+                });
+
+                sw.register('./sw.js', { updateViaCache: 'none' })
+                    .then((reg) => {
+                        swReg = reg;
+                        lastUpdateCheckMs = Date.now();
+                        reg.update().catch(() => {});
+                    })
+                    .catch(() => {});
+
+                document.addEventListener('visibilitychange', () => {
+                    if (document.visibilityState === 'visible') checkWebUpdate();
+                });
+                global.addEventListener('online', checkWebUpdate);
+                setInterval(checkWebUpdate, 15 * 60 * 1000);
             }
         }
     }
