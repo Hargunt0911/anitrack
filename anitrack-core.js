@@ -783,6 +783,316 @@
         return { eligibleCount, accCount, goldCount, lateAccCount, overdueCount, totalRevisions, totalIssues, detailText };
     }
 
+    // ==================== KPI SISWA ENGINE ====================
+    const KPI_CONFIG_KEY = 'kpi_config_v1';
+    const DEFAULT_KPI_CONFIG = {
+        weights: {
+            project: 35,
+            deadline: 25,
+            dailyTask: 15,
+            revision: 15,
+            material: 10
+        },
+        targetScore: 75,
+        dailyTargetDays: 10,
+        dailyWindowDays: 30,
+        revisionPenalty: 15
+    };
+
+    function normalizeKpiConfig(raw) {
+        const src = raw && typeof raw === 'object' ? raw : {};
+        const rw = src.weights && typeof src.weights === 'object' ? src.weights : {};
+        const clamp = (v, min, max, fb) => {
+            const n = Number(v);
+            if (!Number.isFinite(n)) return fb;
+            return Math.min(max, Math.max(min, Math.round(n)));
+        };
+        return {
+            weights: {
+                project: clamp(rw.project, 0, 100, DEFAULT_KPI_CONFIG.weights.project),
+                deadline: clamp(rw.deadline, 0, 100, DEFAULT_KPI_CONFIG.weights.deadline),
+                dailyTask: clamp(rw.dailyTask, 0, 100, DEFAULT_KPI_CONFIG.weights.dailyTask),
+                revision: clamp(rw.revision, 0, 100, DEFAULT_KPI_CONFIG.weights.revision),
+                material: clamp(rw.material, 0, 100, DEFAULT_KPI_CONFIG.weights.material)
+            },
+            targetScore: clamp(src.targetScore, 40, 95, DEFAULT_KPI_CONFIG.targetScore),
+            dailyTargetDays: clamp(src.dailyTargetDays, 1, 60, DEFAULT_KPI_CONFIG.dailyTargetDays),
+            dailyWindowDays: clamp(src.dailyWindowDays, 0, 365, DEFAULT_KPI_CONFIG.dailyWindowDays),
+            revisionPenalty: clamp(src.revisionPenalty, 0, 50, DEFAULT_KPI_CONFIG.revisionPenalty)
+        };
+    }
+
+    async function loadKpiConfig() {
+        if (!supabase) return normalizeKpiConfig(DEFAULT_KPI_CONFIG);
+        try {
+            const { data } = await supabase.from('app_settings').select('value').eq('key', KPI_CONFIG_KEY).maybeSingle();
+            if (data?.value) {
+                return normalizeKpiConfig(JSON.parse(data.value));
+            }
+        } catch { /* fallback default */ }
+        return normalizeKpiConfig(DEFAULT_KPI_CONFIG);
+    }
+
+    async function saveKpiConfig(cfg) {
+        if (!supabase) return { error: null };
+        const clean = normalizeKpiConfig(cfg);
+        return supabase.from('app_settings').upsert({
+            key: KPI_CONFIG_KEY,
+            value: JSON.stringify(clean),
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'key' });
+    }
+
+    function getKpiGradeMeta(score, targetScore = 75) {
+        const s = Number(score || 0);
+        const tgt = Number(targetScore || 75);
+        if (s >= 90) {
+            return {
+                grade: 'A',
+                label: 'Sangat Baik',
+                badgeClass: 'bg-[#E3F6F3] text-[#157363] border-[#BBE9E2]',
+                barColor: '#10B981',
+                meetsTarget: s >= tgt
+            };
+        }
+        if (s >= tgt) {
+            return {
+                grade: 'B',
+                label: 'Baik',
+                badgeClass: 'bg-[#EAF4FF] text-[#0077D4] border-[#CBE5FF]',
+                barColor: '#0095FF',
+                meetsTarget: true
+            };
+        }
+        if (s >= 60) {
+            return {
+                grade: 'C',
+                label: 'Perlu Pantauan',
+                badgeClass: 'bg-[#FFF6D6] text-[#B47A00] border-[#FDE68A]',
+                barColor: '#F59E0B',
+                meetsTarget: false
+            };
+        }
+        return {
+            grade: 'D',
+            label: 'Perlu Pembinaan',
+            badgeClass: 'bg-[#FFF0F4] text-[#D91C4A] border-[#FECDD6]',
+            barColor: '#F13B6E',
+            meetsTarget: false
+        };
+    }
+
+    function computeStudentKpi(student, dataCtx = {}, rawCfg = null) {
+        const cfg = normalizeKpiConfig(rawCfg);
+        const {
+            tasks = [],
+            subMap = {},
+            dailyDaysByStudent = null,
+            dailyProgressList = [],
+            materialsList = [],
+            matDoneByStudent = null,
+            matProgressList = []
+        } = dataCtx || {};
+
+        const eligibleTasks = (tasks || []).filter((t) => !t.sub_concentration || student.sub_concentration === t.sub_concentration);
+        const stats = computeStudentIssueStats(student, tasks, subMap);
+
+        // 1. Ketuntasan Project (0-100)
+        let projectScore = 100;
+        if (eligibleTasks.length > 0) {
+            let sumProgress = 0;
+            eligibleTasks.forEach((t) => {
+                const ps = subMap[`${t.id}__${student.id}`] || {};
+                const st = ps.status || 'belum_mulai';
+                if (st === 'selesai') sumProgress += 1.0;
+                else if (st === 'menunggu_review') sumProgress += 0.7;
+                else if (st === 'sedang_dikerjakan' || st === 'revisi') sumProgress += 0.3;
+            });
+            projectScore = Math.round((sumProgress / eligibleTasks.length) * 100);
+        }
+        const projectDetail = eligibleTasks.length > 0
+            ? `${stats.accCount}/${eligibleTasks.length} tuntas`
+            : 'Belum ada tugas';
+
+        // 2. Ketepatan Deadline (0-100)
+        let deadlineSum = 0;
+        let deadlineEvaluated = 0;
+        let onTimeOrGoldCount = 0;
+        eligibleTasks.forEach((t) => {
+            if (!t.due_date) return;
+            const ps = subMap[`${t.id}__${student.id}`] || {};
+            const st = ps.status || 'belum_mulai';
+            const tm = evaluateSubmissionTimeliness(t.due_date, ps.updated_at, st);
+            if (tm.tier === 'gold' || tm.tier === 'ontime') {
+                deadlineSum += 100;
+                deadlineEvaluated++;
+                onTimeOrGoldCount++;
+            } else if (tm.tier === 'late') {
+                deadlineSum += Math.max(40, 80 - (Number(tm.lateDays || 0) * 5));
+                deadlineEvaluated++;
+            } else if (tm.tier === 'overdue') {
+                deadlineSum += 0;
+                deadlineEvaluated++;
+            } else if (st === 'menunggu_review') {
+                deadlineSum += 90;
+                deadlineEvaluated++;
+                onTimeOrGoldCount++;
+            }
+        });
+        const deadlineScore = deadlineEvaluated > 0 ? Math.round(deadlineSum / deadlineEvaluated) : 100;
+        const deadlineDetail = deadlineEvaluated > 0
+            ? `${onTimeOrGoldCount}/${deadlineEvaluated} tepat waktu${stats.overdueCount ? ` • ${stats.overdueCount} telat` : ''}`
+            : 'Belum jatuh tempo';
+
+        // 3. Disiplin Daily Task (0-100)
+        let uniqueDailyDays = 0;
+        if (dailyDaysByStudent && dailyDaysByStudent[student.id] instanceof Set) {
+            uniqueDailyDays = dailyDaysByStudent[student.id].size;
+        } else {
+            const winDays = cfg.dailyWindowDays;
+            const cutoffMs = winDays > 0 ? (Date.now() - winDays * 86400000) : 0;
+            const daySet = new Set();
+            (dailyProgressList || []).forEach((r) => {
+                if (r.student_id !== student.id) return;
+                if (cutoffMs > 0 && r.updated_at) {
+                    const ms = new Date(r.updated_at).getTime();
+                    if (Number.isFinite(ms) && ms < cutoffMs) return;
+                }
+                const ymd = getJakartaYmd(r.updated_at || new Date());
+                if (ymd) daySet.add(ymd);
+            });
+            uniqueDailyDays = daySet.size;
+        }
+        const dailyScore = Math.min(100, Math.round((uniqueDailyDays / Math.max(1, cfg.dailyTargetDays)) * 100));
+        const dailyDetail = `${uniqueDailyDays}/${cfg.dailyTargetDays} hari${cfg.dailyWindowDays > 0 ? ` (${cfg.dailyWindowDays}h)` : ''}`;
+
+        // 4. Kualitas / Minim Revisi (0-100)
+        const revisionScore = eligibleTasks.length > 0
+            ? Math.max(0, Math.round(100 - (stats.totalRevisions * cfg.revisionPenalty)))
+            : 100;
+        const revisionDetail = `${stats.totalRevisions}x revisi`;
+
+        // 5. Progres Materi Ajar (0-100)
+        const eligibleMaterials = (materialsList || []).filter((m) =>
+            !m.sub_concentration || !student.sub_concentration || m.sub_concentration === student.sub_concentration
+        );
+        let completedMatCount = 0;
+        if (eligibleMaterials.length > 0) {
+            let doneSet = null;
+            if (matDoneByStudent && matDoneByStudent[student.id] instanceof Set) {
+                doneSet = matDoneByStudent[student.id];
+            } else {
+                doneSet = new Set(
+                    (matProgressList || [])
+                        .filter((mp) => mp.student_id === student.id && mp.is_completed)
+                        .map((mp) => mp.material_id)
+                );
+            }
+            eligibleMaterials.forEach((m) => { if (doneSet.has(m.id)) completedMatCount++; });
+        }
+        const materialScore = eligibleMaterials.length > 0
+            ? Math.round((completedMatCount / eligibleMaterials.length) * 100)
+            : 100;
+        const materialDetail = eligibleMaterials.length > 0
+            ? `${completedMatCount}/${eligibleMaterials.length} materi`
+            : 'Belum ada materi';
+
+        // Skor Akhir Terbobot
+        const w = cfg.weights;
+        const totalW = (w.project + w.deadline + w.dailyTask + w.revision + w.material) || 100;
+        const weightedRaw = (
+            (projectScore * w.project) +
+            (deadlineScore * w.deadline) +
+            (dailyScore * w.dailyTask) +
+            (revisionScore * w.revision) +
+            (materialScore * w.material)
+        ) / totalW;
+        const finalScore = Math.max(0, Math.min(100, Math.round(weightedRaw)));
+        const gradeMeta = getKpiGradeMeta(finalScore, cfg.targetScore);
+
+        return {
+            student,
+            finalScore,
+            grade: gradeMeta.grade,
+            gradeLabel: gradeMeta.label,
+            badgeClass: gradeMeta.badgeClass,
+            barColor: gradeMeta.barColor,
+            meetsTarget: gradeMeta.meetsTarget,
+            targetScore: cfg.targetScore,
+            scores: {
+                project: projectScore,
+                deadline: deadlineScore,
+                dailyTask: dailyScore,
+                revision: revisionScore,
+                material: materialScore
+            },
+            details: {
+                project: projectDetail,
+                deadline: deadlineDetail,
+                dailyTask: dailyDetail,
+                revision: revisionDetail,
+                material: materialDetail
+            },
+            stats
+        };
+    }
+
+    function buildKpiDailyIndex(dailyProgressList = [], windowDays = 30) {
+        const map = {};
+        const cutoffMs = windowDays > 0 ? (Date.now() - windowDays * 86400000) : 0;
+        (dailyProgressList || []).forEach((r) => {
+            if (!r?.student_id) return;
+            if (cutoffMs > 0 && r.updated_at) {
+                const ms = new Date(r.updated_at).getTime();
+                if (Number.isFinite(ms) && ms < cutoffMs) return;
+            }
+            const ymd = getJakartaYmd(r.updated_at || new Date());
+            if (!ymd) return;
+            if (!map[r.student_id]) map[r.student_id] = new Set();
+            map[r.student_id].add(ymd);
+        });
+        return map;
+    }
+
+    function buildKpiMaterialIndex(matProgressList = []) {
+        const map = {};
+        (matProgressList || []).forEach((r) => {
+            if (!r?.student_id || !r?.is_completed) return;
+            if (!map[r.student_id]) map[r.student_id] = new Set();
+            map[r.student_id].add(r.material_id);
+        });
+        return map;
+    }
+
+    function buildKpiExcelSheetRows(kpiItems = [], mentorMap = {}) {
+        return (kpiItems || []).map((item, idx) => {
+            const s = item.student || {};
+            const mentor = s.mentor_id ? mentorMap[s.mentor_id] : null;
+            return {
+                Ranking: idx + 1,
+                'Nama Siswa': s.full_name || '-',
+                Username: s.username ? `@${s.username}` : '-',
+                Kelas: s.class_name || '-',
+                'Sub-Konsentrasi': s.sub_concentration || '-',
+                Pembimbing: mentor?.full_name || '-',
+                'Skor KPI Akhir': item.finalScore,
+                Predikat: `${item.grade} (${item.gradeLabel})`,
+                'Status Target': item.meetsTarget ? `Capai Target (>=${item.targetScore})` : `Perlu Pembinaan (<${item.targetScore})`,
+                'Ketuntasan Project': item.scores.project,
+                'Detail Project': item.details.project,
+                'Ketepatan Deadline': item.scores.deadline,
+                'Detail Deadline': item.details.deadline,
+                'Disiplin Daily Task': item.scores.dailyTask,
+                'Detail Daily Task': item.details.dailyTask,
+                'Minim Revisi': item.scores.revision,
+                'Detail Revisi': item.details.revision,
+                'Progres Materi': item.scores.material,
+                'Detail Materi': item.details.material,
+                'Lencana Emas': item.stats?.goldCount || 0
+            };
+        });
+    }
+
     function parseFeedbackLogMap(rows = []) {
         const map = {};
         (rows || []).forEach((r) => {
@@ -1340,9 +1650,11 @@
     }
 
     function buildStudentReportPrintHtml(student, ctx = {}) {
-        const { tasks = [], subMap = {}, mentorMap = {}, fbLogMap = {}, checklistColsMap = {}, checklistRowMap = {} } = ctx;
+        const { tasks = [], subMap = {}, mentorMap = {}, fbLogMap = {}, checklistColsMap = {}, checklistRowMap = {}, kpiConfig = null } = ctx;
         const eligible = tasks.filter((t) => !t.sub_concentration || student.sub_concentration === t.sub_concentration);
         const stats = computeStudentIssueStats(student, tasks, subMap);
+        const kpi = computeStudentKpi(student, ctx, kpiConfig);
+        const kpiCfg = normalizeKpiConfig(kpiConfig);
         const pct = stats.eligibleCount ? Math.round((stats.accCount / stats.eligibleCount) * 100) : 0;
         const mentor = student.mentor_id ? mentorMap[student.mentor_id] : null;
         const logs = fbLogMap[student.id] || [];
@@ -1353,6 +1665,8 @@
         const ckPct = ckSummary.overallPct;
         const statusTextMap = Object.fromEntries(CHECKLIST_STATUS_OPTIONS.map((o) => [o.value, o.label]));
         const todayId = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
+        const kpiBg = kpi.grade === 'A' ? '#dcfce7' : (kpi.grade === 'B' ? '#e0f2fe' : (kpi.grade === 'C' ? '#fef3c7' : '#ffe4e6'));
+        const kpiFg = kpi.grade === 'A' ? '#15803d' : (kpi.grade === 'B' ? '#0369a1' : (kpi.grade === 'C' ? '#a16207' : '#be123c'));
 
         const taskRowsHtml = eligible.length ? eligible.map((t, i) => {
             const ps = subMap[`${t.id}__${student.id}`] || {};
@@ -1409,12 +1723,40 @@
                         <div><strong>No. WhatsApp:</strong> ${esc(formatWhatsappDisplay(student.whatsapp_number) || '-')}</div>
                         <div><strong>Guru Pembimbing:</strong> ${esc(mentor?.full_name || 'Belum di-plot')}</div>
                     </div>
-                    <div style="border:1px solid #94a3b8;border-radius:8px;padding:10px 14px;background:#f8fafc;min-width:190px;line-height:1.7;">
+                    <div style="border:1px solid #94a3b8;border-radius:8px;padding:10px 14px;background:#f8fafc;min-width:205px;line-height:1.7;">
+                        <div style="font-weight:800;color:${kpiFg};background:${kpiBg};padding:3px 8px;border-radius:6px;margin-bottom:5px;border:1px solid #cbd5e1;">Skor KPI: ${kpi.finalScore}/100 (Grade ${kpi.grade})</div>
                         <div style="font-weight:700;color:#15803d;">Tugas Tuntas: ${stats.accCount}/${stats.eligibleCount} (${pct}%)</div>
                         <div style="font-weight:700;color:#a16207;">Lencana Emas: ${stats.goldCount}</div>
                         <div style="font-weight:700;color:#be123c;">Poin Masalah: ${stats.totalIssues}</div>
                         <div style="font-weight:700;color:#0369a1;">Project Update: ${ckDone}/${ckTotal} Done (${ckPct}%)</div>
                     </div>
+                </div>
+
+                <div style="margin-bottom:12px;padding:8px 10px;border:1px solid #94a3b8;border-radius:8px;background:#f8fafc;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;font-weight:800;margin-bottom:6px;">
+                        <span>Rincian Indikator KPI Siswa (Target KKM ≥ ${kpiCfg.targetScore})</span>
+                        <span style="color:${kpiFg};">${kpi.meetsTarget ? '✓ Capai Target' : '⚠ Perlu Pembinaan'} • ${esc(kpi.gradeLabel)}</span>
+                    </div>
+                    <table style="width:100%;border-collapse:collapse;font-size:9.5px;text-align:center;">
+                        <thead>
+                            <tr style="background:#e2e8f0;">
+                                <th style="border:1px solid #cbd5e1;padding:4px;">Project (${kpiCfg.weights.project}%)</th>
+                                <th style="border:1px solid #cbd5e1;padding:4px;">Deadline (${kpiCfg.weights.deadline}%)</th>
+                                <th style="border:1px solid #cbd5e1;padding:4px;">Daily Task (${kpiCfg.weights.dailyTask}%)</th>
+                                <th style="border:1px solid #cbd5e1;padding:4px;">Minim Revisi (${kpiCfg.weights.revision}%)</th>
+                                <th style="border:1px solid #cbd5e1;padding:4px;">Materi (${kpiCfg.weights.material}%)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr style="background:#ffffff;">
+                                <td style="border:1px solid #cbd5e1;padding:5px;"><strong>${kpi.scores.project}</strong><div style="font-size:8.5px;color:#64748b;">${esc(kpi.details.project)}</div></td>
+                                <td style="border:1px solid #cbd5e1;padding:5px;"><strong>${kpi.scores.deadline}</strong><div style="font-size:8.5px;color:#64748b;">${esc(kpi.details.deadline)}</div></td>
+                                <td style="border:1px solid #cbd5e1;padding:5px;"><strong>${kpi.scores.dailyTask}</strong><div style="font-size:8.5px;color:#64748b;">${esc(kpi.details.dailyTask)}</div></td>
+                                <td style="border:1px solid #cbd5e1;padding:5px;"><strong>${kpi.scores.revision}</strong><div style="font-size:8.5px;color:#64748b;">${esc(kpi.details.revision)}</div></td>
+                                <td style="border:1px solid #cbd5e1;padding:5px;"><strong>${kpi.scores.material}</strong><div style="font-size:8.5px;color:#64748b;">${esc(kpi.details.material)}</div></td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
 
                 <div style="margin-bottom:12px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fafbfd;">
@@ -4064,7 +4406,7 @@
     async function buildExportWorkbooks() {
         if (typeof global.XLSX === 'undefined') throw new Error('Library Excel (.xlsx) belum termuat.');
 
-        const [{ data: profiles }, { data: materials }, { data: tasks }, { data: progress }, { data: projTasks }, { data: projSubs }, checklistColsMap, { data: checklistRowsRaw }, { data: fbLogRaw }] = await Promise.all([
+        const [{ data: profiles }, { data: materials }, { data: tasks }, { data: progress }, { data: projTasks }, { data: projSubs }, checklistColsMap, { data: checklistRowsRaw }, { data: fbLogRaw }, { data: matProgRaw }, kpiCfgExport] = await Promise.all([
             supabase.from('profiles').select('id, full_name, username, class_name, sub_concentration, role, mentor_id, whatsapp_number, project_drive_url').order('role').order('full_name'),
             supabase.from('learning_materials').select('*').order('id', { ascending: false }),
             supabase.from('daily_tasks').select('*').order('id', { ascending: false }),
@@ -4073,7 +4415,9 @@
             supabase.from('project_submissions').select('*').order('updated_at', { ascending: false }),
             loadChecklistColsMap(),
             supabase.from('app_settings').select('key, value, updated_at').like('key', `${CHECKLIST_ROW_PREFIX}%`),
-            supabase.from('app_settings').select('key, value, updated_at').like('key', `${PROJECT_FB_LOG_PREFIX}%`)
+            supabase.from('app_settings').select('key, value, updated_at').like('key', `${PROJECT_FB_LOG_PREFIX}%`),
+            supabase.from('student_material_progress').select('student_id, material_id, is_completed').eq('is_completed', true),
+            loadKpiConfig()
         ]);
 
         const pList = profiles || [];
@@ -4209,11 +4553,27 @@
             });
         });
 
+        const kpiDailyIdx = buildKpiDailyIndex(prList, kpiCfgExport.dailyWindowDays);
+        const kpiMatIdx = buildKpiMaterialIndex(matProgRaw || []);
+        const kpiExportCtx = {
+            tasks: ptList,
+            subMap: subMapExport,
+            dailyDaysByStudent: kpiDailyIdx,
+            materialsList: mList,
+            matDoneByStudent: kpiMatIdx
+        };
+        const kpiExportItems = pList
+            .filter((p) => p.role === 'student')
+            .map((s) => computeStudentKpi(s, kpiExportCtx, kpiCfgExport))
+            .sort((a, b) => (b.finalScore - a.finalScore) || String(a.student.full_name || '').localeCompare(String(b.student.full_name || '')));
+        const kpiExportRows = buildKpiExcelSheetRows(kpiExportItems, pMap);
+
         const taskCols = [5, 18, 24, 16, 10, 20, 22, 30, 18, 34, 34, 32];
         const matCols = [5, 32, 16, 20, 16, 40, 38, 38, 30, 22];
         const profCols = [5, 26, 18, 12, 10, 20, 24, 18, 38];
         const projCols = [5, 30, 16, 16, 24, 10, 20, 18, 12, 16, 30, 32, 34, 18];
         const projUpdCols = [5, 26, 10, 20, 28, 22, 12, 14, 52, 34, 18];
+        const kpiCols = [9, 26, 18, 10, 20, 24, 14, 18, 24, 16, 18, 16, 22, 16, 18, 13, 14, 14, 16, 13];
         const sumCols = [28, 48];
 
         const tasksWb = global.XLSX.utils.book_new();
@@ -4224,6 +4584,7 @@
 
         const fullWb = global.XLSX.utils.book_new();
         global.XLSX.utils.book_append_sheet(fullWb, makeWorksheet(summaryRows, sumCols), 'Ringkasan');
+        global.XLSX.utils.book_append_sheet(fullWb, makeWorksheet(kpiExportRows, kpiCols), 'KPI Siswa');
         global.XLSX.utils.book_append_sheet(fullWb, makeWorksheet(taskRows, taskCols), 'Rekap Daily Task');
         global.XLSX.utils.book_append_sheet(fullWb, makeWorksheet(projectRows, projCols), 'Project Tracker');
         global.XLSX.utils.book_append_sheet(fullWb, makeWorksheet(projectUpdateRows, projUpdCols), 'Project Update');
@@ -4432,6 +4793,10 @@
             document.getElementById(`tab-${activeTab}`)?.classList.remove('hidden');
             if (activeTab === 'project-update') {
                 requestAnimationFrame(() => initChecklistScrollSync());
+            }
+            if (activeTab === 'kpi' && typeof loadKpiDashboard === 'function') {
+                if (kpiDataCache.loaded) renderKpiDashboard();
+                else loadKpiDashboard();
             }
             onTabChange(activeTab);
         }
@@ -4926,6 +5291,9 @@
             else if (activeTab === 'project-update') {
                 projectChecklistState.search = val || '';
                 renderProjectUpdateView();
+            } else if (activeTab === 'kpi') {
+                kpiFilterState.search = val || '';
+                renderKpiDashboard();
             } else if (activeTab === 'materials') {
                 if (currentPlayerMaterialId) closeMaterialPlayer(false);
                 renderMaterialsView();
@@ -7455,7 +7823,13 @@
                 mentorMap: Object.fromEntries(mentorsList.map((m) => [m.id, m])),
                 fbLogMap,
                 checklistColsMap,
-                checklistRowMap
+                checklistRowMap,
+                kpiConfig: kpiConfigCache,
+                dailyDaysByStudent: kpiDataCache.dailyDaysByStudent || null,
+                dailyProgressList: kpiDataCache.dailyProgressList || [],
+                materialsList: kpiDataCache.materialsList || allMaterialsCache || [],
+                matDoneByStudent: kpiDataCache.matDoneByStudent || null,
+                matProgressList: kpiDataCache.matProgressList || []
             };
         }
 
@@ -9532,10 +9906,666 @@
             loadProjectTracker();
         };
 
+        // ==================== TAB KPI SISWA (OTOMATIS + BOBOT & TARGET) ====================
+        let kpiConfigCache = normalizeKpiConfig(DEFAULT_KPI_CONFIG);
+        let kpiDataCache = {
+            loaded: false,
+            loading: false,
+            dailyProgressList: [],
+            dailyDaysByStudent: {},
+            materialsList: [],
+            matProgressList: [],
+            matDoneByStudent: {},
+            items: []
+        };
+        let kpiFilterState = {
+            subconc: '',
+            className: '',
+            grade: 'all',
+            sortBy: 'score_desc',
+            search: '',
+            showSettings: false
+        };
+
+        function recomputeKpiItems() {
+            const { studentList = [], allTasks = [], subMap = {} } = projectDataCache;
+            const dailyDaysByStudent = buildKpiDailyIndex(kpiDataCache.dailyProgressList || [], kpiConfigCache.dailyWindowDays);
+            const matDoneByStudent = buildKpiMaterialIndex(kpiDataCache.matProgressList || []);
+            kpiDataCache.dailyDaysByStudent = dailyDaysByStudent;
+            kpiDataCache.matDoneByStudent = matDoneByStudent;
+            const ctx = {
+                tasks: allTasks,
+                subMap,
+                dailyDaysByStudent,
+                materialsList: kpiDataCache.materialsList || allMaterialsCache || [],
+                matDoneByStudent
+            };
+            kpiDataCache.items = (studentList || [])
+                .map((s) => computeStudentKpi(s, ctx, kpiConfigCache))
+                .sort((a, b) => (b.finalScore - a.finalScore) || String(a.student.full_name || '').localeCompare(String(b.student.full_name || '')));
+        }
+
+        function getFilteredKpiItems() {
+            const q = String(kpiFilterState.search || '').trim().toLowerCase();
+            const list = (kpiDataCache.items || []).filter((item) => {
+                const s = item.student || {};
+                if (kpiFilterState.subconc && (s.sub_concentration || '') !== kpiFilterState.subconc) return false;
+                if (kpiFilterState.className && (s.class_name || '') !== kpiFilterState.className) return false;
+                if (kpiFilterState.grade === 'target' && !item.meetsTarget) return false;
+                if (kpiFilterState.grade === 'below' && item.meetsTarget) return false;
+                if (['A', 'B', 'C', 'D'].includes(kpiFilterState.grade) && item.grade !== kpiFilterState.grade) return false;
+                if (q) {
+                    const hay = `${s.full_name || ''} ${s.username || ''} ${s.class_name || ''} ${s.sub_concentration || ''}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
+
+            if (kpiFilterState.sortBy === 'score_asc') {
+                return [...list].sort((a, b) => (a.finalScore - b.finalScore) || String(a.student.full_name || '').localeCompare(String(b.student.full_name || '')));
+            }
+            if (kpiFilterState.sortBy === 'name_asc') {
+                return [...list].sort((a, b) => String(a.student.full_name || '').localeCompare(String(b.student.full_name || '')));
+            }
+            return list;
+        }
+
+        async function loadKpiDashboard() {
+            const container = document.getElementById('kpiDashboardContainer');
+            if (kpiDataCache.loading) return;
+            kpiDataCache.loading = true;
+            if (container && !kpiDataCache.loaded) {
+                container.innerHTML = `<div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-8 text-center text-xs text-slate-400">Menghitung KPI Siswa dari data Project, Deadline, Daily Task, Revisi &amp; Materi...</div>`;
+            }
+            try {
+                if (!projectDataCache.studentList?.length && !projectDataCache.allStudentsList?.length) {
+                    await loadProjectTracker();
+                }
+                const [cfg, { data: dailyRows }, { data: matRows }, { data: matProgRows }] = await Promise.all([
+                    loadKpiConfig(),
+                    supabase.from('student_progress').select('student_id, status, updated_at'),
+                    supabase.from('learning_materials').select('id, sub_concentration'),
+                    supabase.from('student_material_progress').select('student_id, material_id, is_completed').eq('is_completed', true)
+                ]);
+                kpiConfigCache = normalizeKpiConfig(cfg);
+                kpiDataCache.dailyProgressList = dailyRows || [];
+                kpiDataCache.materialsList = matRows || allMaterialsCache || [];
+                kpiDataCache.matProgressList = matProgRows || [];
+                kpiDataCache.loaded = true;
+                recomputeKpiItems();
+                renderKpiDashboard();
+            } catch (err) {
+                if (container) {
+                    container.innerHTML = `<div class="bg-[#FFF0F4] border border-[#FECDD6] rounded-2xl p-5 text-xs font-semibold text-[#E11D48]">Gagal memuat KPI Siswa: ${esc(err?.message || 'Coba refresh halaman.')}</div>`;
+                }
+            } finally {
+                kpiDataCache.loading = false;
+            }
+        }
+
+        function renderKpiDashboard() {
+            const container = document.getElementById('kpiDashboardContainer');
+            if (!container) return;
+
+            recomputeKpiItems();
+            const allItems = kpiDataCache.items || [];
+            const filtered = getFilteredKpiItems();
+            const cfg = kpiConfigCache;
+            const w = cfg.weights;
+            const totalW = w.project + w.deadline + w.dailyTask + w.revision + w.material;
+            const canEditCfg = isAnyAdmin(currentUser);
+            const mentorMap = Object.fromEntries((projectDataCache.mentorsList || []).map((m) => [m.id, m]));
+
+            const totalStu = allItems.length;
+            const avgScore = totalStu ? Math.round(allItems.reduce((acc, x) => acc + x.finalScore, 0) / totalStu) : 0;
+            const avgGrade = getKpiGradeMeta(avgScore, cfg.targetScore);
+            const targetCount = allItems.filter((x) => x.meetsTarget).length;
+            const belowCount = totalStu - targetCount;
+            const targetPct = totalStu ? Math.round((targetCount / totalStu) * 100) : 0;
+            const topItem = allItems[0] || null;
+
+            const classList = [...new Set(allItems.map((x) => x.student?.class_name).filter(Boolean))].sort();
+
+            const subconcSummaryHtml = SUBCONCS.map((sc) => {
+                const subItems = allItems.filter((x) => x.student?.sub_concentration === sc);
+                const cnt = subItems.length;
+                const scAvg = cnt ? Math.round(subItems.reduce((acc, x) => acc + x.finalScore, 0) / cnt) : 0;
+                const scMeta = getKpiGradeMeta(scAvg, cfg.targetScore);
+                const isSelected = kpiFilterState.subconc === sc;
+                return `
+                    <button type="button" onclick="setKpiFilter('subconc', '${esc(isSelected ? '' : sc)}')"
+                        class="text-left p-3 rounded-xl border transition cursor-pointer ${isSelected ? 'bg-[#EAF4FF] border-[#0095FF] ring-2 ring-[#0095FF]/20' : 'bg-[#FAFBFD] border-[#EDF1F7] hover:border-[#CBE5FF]'}">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-extrabold text-[#1E293B] truncate">${esc(sc)}</span>
+                            <span class="font-mono text-xs font-extrabold px-1.5 py-0.5 rounded-md border ${scMeta.badgeClass}">${cnt ? scAvg : '-'}</span>
+                        </div>
+                        <div class="h-1.5 bg-slate-200/70 rounded-full overflow-hidden mt-2">
+                            <div class="h-full rounded-full transition-all" style="width:${cnt ? scAvg : 0}%;background:${scMeta.barColor};"></div>
+                        </div>
+                        <div class="text-[10px] text-slate-400 mt-1.5 font-mono">${cnt} siswa${cnt ? ` • ${subItems.filter((x) => x.meetsTarget).length} capai target` : ''}</div>
+                    </button>`;
+            }).join('');
+
+            const settingsPanelHtml = kpiFilterState.showSettings ? `
+                <div class="bg-white border border-[#CBE5FF] rounded-2xl shadow-card p-5 space-y-4">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#EDF1F7]">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-[#1E293B]">⚙️ Pengaturan Bobot &amp; Target KPI Siswa</h3>
+                            <p class="text-[11px] text-slate-500 mt-0.5">${canEditCfg ? 'Atur persentase bobot tiap indikator (total ideal 100%) dan target minimal (KKM). Berlaku seragam untuk seluruh portal & rapor PDF.' : 'Berikut bobot & target KPI aktif yang ditetapkan Admin Jurusan.'}</p>
+                        </div>
+                        <span id="kpiWeightTotalBadge" class="font-mono text-xs font-extrabold px-3 py-1 rounded-full border ${totalW === 100 ? 'bg-[#E3F6F3] text-[#157363] border-[#BBE9E2]' : 'bg-[#FFF0F4] text-[#D91C4A] border-[#FECDD6]'} self-start sm:self-center">
+                            Total Bobot: ${totalW}%
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                        <label class="block bg-[#FAFBFD] border border-[#EDF1F7] rounded-xl p-3">
+                            <span class="block text-[11px] font-bold text-[#1E293B]">Ketuntasan Project</span>
+                            <span class="block text-[10px] text-slate-400 mb-1.5">Progress tugas ACC</span>
+                            <div class="flex items-center gap-1">
+                                <input id="kpiWProject" type="number" min="0" max="100" value="${w.project}" oninput="updateKpiWeightTotalBadge()" ${canEditCfg ? '' : 'disabled'}
+                                    class="w-full px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded-lg text-sm font-mono font-bold text-[#1E293B] focus:outline-none focus:border-[#0095FF]" />
+                                <span class="text-xs font-mono font-bold text-slate-400">%</span>
+                            </div>
+                        </label>
+                        <label class="block bg-[#FAFBFD] border border-[#EDF1F7] rounded-xl p-3">
+                            <span class="block text-[11px] font-bold text-[#1E293B]">Ketepatan Deadline</span>
+                            <span class="block text-[10px] text-slate-400 mb-1.5">Tepat waktu / Emas</span>
+                            <div class="flex items-center gap-1">
+                                <input id="kpiWDeadline" type="number" min="0" max="100" value="${w.deadline}" oninput="updateKpiWeightTotalBadge()" ${canEditCfg ? '' : 'disabled'}
+                                    class="w-full px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded-lg text-sm font-mono font-bold text-[#1E293B] focus:outline-none focus:border-[#0095FF]" />
+                                <span class="text-xs font-mono font-bold text-slate-400">%</span>
+                            </div>
+                        </label>
+                        <label class="block bg-[#FAFBFD] border border-[#EDF1F7] rounded-xl p-3">
+                            <span class="block text-[11px] font-bold text-[#1E293B]">Disiplin Daily Task</span>
+                            <span class="block text-[10px] text-slate-400 mb-1.5">Keaktifan jurnal</span>
+                            <div class="flex items-center gap-1">
+                                <input id="kpiWDaily" type="number" min="0" max="100" value="${w.dailyTask}" oninput="updateKpiWeightTotalBadge()" ${canEditCfg ? '' : 'disabled'}
+                                    class="w-full px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded-lg text-sm font-mono font-bold text-[#1E293B] focus:outline-none focus:border-[#0095FF]" />
+                                <span class="text-xs font-mono font-bold text-slate-400">%</span>
+                            </div>
+                        </label>
+                        <label class="block bg-[#FAFBFD] border border-[#EDF1F7] rounded-xl p-3">
+                            <span class="block text-[11px] font-bold text-[#1E293B]">Minim Revisi</span>
+                            <span class="block text-[10px] text-slate-400 mb-1.5">Kualitas setoran</span>
+                            <div class="flex items-center gap-1">
+                                <input id="kpiWRevision" type="number" min="0" max="100" value="${w.revision}" oninput="updateKpiWeightTotalBadge()" ${canEditCfg ? '' : 'disabled'}
+                                    class="w-full px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded-lg text-sm font-mono font-bold text-[#1E293B] focus:outline-none focus:border-[#0095FF]" />
+                                <span class="text-xs font-mono font-bold text-slate-400">%</span>
+                            </div>
+                        </label>
+                        <label class="block col-span-2 sm:col-span-1 bg-[#FAFBFD] border border-[#EDF1F7] rounded-xl p-3">
+                            <span class="block text-[11px] font-bold text-[#1E293B]">Progres Materi</span>
+                            <span class="block text-[10px] text-slate-400 mb-1.5">Materi selesai</span>
+                            <div class="flex items-center gap-1">
+                                <input id="kpiWMaterial" type="number" min="0" max="100" value="${w.material}" oninput="updateKpiWeightTotalBadge()" ${canEditCfg ? '' : 'disabled'}
+                                    class="w-full px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded-lg text-sm font-mono font-bold text-[#1E293B] focus:outline-none focus:border-[#0095FF]" />
+                                <span class="text-xs font-mono font-bold text-slate-400">%</span>
+                            </div>
+                        </label>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
+                        <label class="block">
+                            <span class="block text-[11px] font-semibold text-slate-600 mb-1">Target Minimal KPI (KKM)</span>
+                            <input id="kpiTargetScore" type="number" min="40" max="95" value="${cfg.targetScore}" ${canEditCfg ? '' : 'disabled'}
+                                class="w-full px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-mono font-bold text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                        </label>
+                        <label class="block">
+                            <span class="block text-[11px] font-semibold text-slate-600 mb-1">Target Hari Daily Task</span>
+                            <input id="kpiDailyTargetDays" type="number" min="1" max="60" value="${cfg.dailyTargetDays}" ${canEditCfg ? '' : 'disabled'}
+                                class="w-full px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-mono font-bold text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                        </label>
+                        <label class="block">
+                            <span class="block text-[11px] font-semibold text-slate-600 mb-1">Periode Hitung Daily Task</span>
+                            <select id="kpiDailyWindowDays" ${canEditCfg ? '' : 'disabled'}
+                                class="w-full px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]">
+                                <option value="14" ${cfg.dailyWindowDays === 14 ? 'selected' : ''}>14 Hari Terakhir</option>
+                                <option value="30" ${cfg.dailyWindowDays === 30 ? 'selected' : ''}>30 Hari Terakhir</option>
+                                <option value="60" ${cfg.dailyWindowDays === 60 ? 'selected' : ''}>60 Hari Terakhir</option>
+                                <option value="90" ${cfg.dailyWindowDays === 90 ? 'selected' : ''}>90 Hari Terakhir</option>
+                                <option value="0" ${cfg.dailyWindowDays === 0 ? 'selected' : ''}>Semua Waktu</option>
+                            </select>
+                        </label>
+                        <label class="block">
+                            <span class="block text-[11px] font-semibold text-slate-600 mb-1">Penalti per 1x Revisi</span>
+                            <input id="kpiRevPenalty" type="number" min="0" max="50" value="${cfg.revisionPenalty}" ${canEditCfg ? '' : 'disabled'}
+                                class="w-full px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-mono font-bold text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                        </label>
+                    </div>
+
+                    ${canEditCfg ? `
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EDF1F7]">
+                        <button type="button" onclick="resetKpiSettingsDefault()"
+                            class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold transition cursor-pointer">
+                            ↺ Reset Bobot Default
+                        </button>
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="toggleKpiSettingsPanel()"
+                                class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold transition cursor-pointer">Tutup</button>
+                            <button id="saveKpiConfigBtn" type="button" onclick="saveKpiSettingsForm()"
+                                class="px-4 py-2 rounded-xl bg-[#0095FF] hover:bg-[#0082E6] text-white text-xs font-bold shadow-blueGlow transition cursor-pointer">
+                                ✓ Simpan Pengaturan KPI
+                            </button>
+                        </div>
+                    </div>` : ''}
+                </div>` : '';
+
+            const renderMiniMetric = (score, subText) => {
+                const col = score >= 85 ? 'text-[#15803D]' : (score >= cfg.targetScore ? 'text-[#0077D4]' : (score >= 60 ? 'text-[#B47A00]' : 'text-[#D91C4A]'));
+                return `
+                    <div class="font-mono text-xs font-extrabold ${col}">${score}</div>
+                    <div class="text-[10px] text-slate-400 leading-tight truncate max-w-[110px]" title="${esc(subText)}">${esc(subText)}</div>`;
+            };
+
+            const desktopRowsHtml = filtered.length ? filtered.map((item, idx) => {
+                const s = item.student || {};
+                const mentor = s.mentor_id ? mentorMap[s.mentor_id] : null;
+                return `
+                    <tr class="border-t border-[#EDF1F7] hover:bg-[#F8FBFF] transition">
+                        <td class="py-3 px-3 text-center font-mono text-xs font-bold text-slate-400">${idx + 1}</td>
+                        <td class="py-3 px-3">
+                            <div class="font-bold text-xs text-[#1E293B]">${esc(s.full_name || '-')}</div>
+                            <div class="text-[10.5px] text-slate-400 mt-0.5">${esc(s.class_name || '-')} • ${esc(s.sub_concentration || 'Belum diatur')}${mentor ? ` • ${esc(mentor.full_name)}` : ''}</div>
+                        </td>
+                        <td class="py-3 px-2.5">${renderMiniMetric(item.scores.project, item.details.project)}</td>
+                        <td class="py-3 px-2.5">${renderMiniMetric(item.scores.deadline, item.details.deadline)}</td>
+                        <td class="py-3 px-2.5">${renderMiniMetric(item.scores.dailyTask, item.details.dailyTask)}</td>
+                        <td class="py-3 px-2.5">${renderMiniMetric(item.scores.revision, item.details.revision)}</td>
+                        <td class="py-3 px-2.5">${renderMiniMetric(item.scores.material, item.details.material)}</td>
+                        <td class="py-3 px-3 text-center">
+                            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border font-mono text-xs font-extrabold ${item.badgeClass}">
+                                <span>${item.finalScore}</span>
+                                <span class="text-[10px] opacity-80">(${item.grade})</span>
+                            </div>
+                            <div class="text-[10px] font-semibold mt-1 ${item.meetsTarget ? 'text-[#15803D]' : 'text-[#D91C4A]'}">${item.meetsTarget ? '✓ Capai Target' : '⚠ Pembinaan'}</div>
+                        </td>
+                        <td class="py-3 px-3 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1.5">
+                                <button type="button" onclick="openKpiDetailModal('${esc(s.id)}')"
+                                    class="px-2.5 py-1.5 rounded-lg bg-[#EAF4FF] hover:bg-[#0095FF] text-[#0082E6] hover:text-white text-[11px] font-bold transition cursor-pointer">Detail</button>
+                                <button type="button" onclick="printStudentReportPdf('${esc(s.id)}')"
+                                    class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold transition cursor-pointer" title="Cetak Rapor PDF">🖨️</button>
+                            </div>
+                        </td>
+                    </tr>`;
+            }).join('') : `<tr><td colspan="9" class="py-10 text-center text-xs text-slate-400">Tidak ada siswa sesuai filter KPI saat ini.</td></tr>`;
+
+            const mobileCardsHtml = filtered.length ? filtered.map((item, idx) => {
+                const s = item.student || {};
+                return `
+                    <div class="bg-white border border-[#EDF1F7] rounded-2xl p-4 shadow-card space-y-3">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="font-mono text-[10px] font-bold text-slate-400">#${idx + 1}</span>
+                                    <span class="font-bold text-sm text-[#1E293B] truncate">${esc(s.full_name || '-')}</span>
+                                </div>
+                                <div class="text-[11px] text-slate-400 mt-0.5">${esc(s.class_name || '-')} • ${esc(s.sub_concentration || 'Belum diatur')}</div>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border font-mono text-sm font-extrabold ${item.badgeClass}">${item.finalScore} <span class="text-[11px]">${item.grade}</span></span>
+                                <div class="text-[10px] font-bold mt-1 ${item.meetsTarget ? 'text-[#15803D]' : 'text-[#D91C4A]'}">${item.meetsTarget ? '✓ Capai Target' : '⚠ Pembinaan'}</div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-5 gap-1.5 text-center">
+                            <div class="bg-[#FAFBFD] border border-[#EDF1F7] rounded-lg py-1.5 px-1">
+                                <div class="text-[9px] text-slate-400 font-semibold">Project</div>
+                                <div class="font-mono text-xs font-extrabold text-[#1E293B]">${item.scores.project}</div>
+                            </div>
+                            <div class="bg-[#FAFBFD] border border-[#EDF1F7] rounded-lg py-1.5 px-1">
+                                <div class="text-[9px] text-slate-400 font-semibold">Deadline</div>
+                                <div class="font-mono text-xs font-extrabold text-[#1E293B]">${item.scores.deadline}</div>
+                            </div>
+                            <div class="bg-[#FAFBFD] border border-[#EDF1F7] rounded-lg py-1.5 px-1">
+                                <div class="text-[9px] text-slate-400 font-semibold">Daily</div>
+                                <div class="font-mono text-xs font-extrabold text-[#1E293B]">${item.scores.dailyTask}</div>
+                            </div>
+                            <div class="bg-[#FAFBFD] border border-[#EDF1F7] rounded-lg py-1.5 px-1">
+                                <div class="text-[9px] text-slate-400 font-semibold">Revisi</div>
+                                <div class="font-mono text-xs font-extrabold text-[#1E293B]">${item.scores.revision}</div>
+                            </div>
+                            <div class="bg-[#FAFBFD] border border-[#EDF1F7] rounded-lg py-1.5 px-1">
+                                <div class="text-[9px] text-slate-400 font-semibold">Materi</div>
+                                <div class="font-mono text-xs font-extrabold text-[#1E293B]">${item.scores.material}</div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 pt-1">
+                            <button type="button" onclick="openKpiDetailModal('${esc(s.id)}')"
+                                class="flex-1 py-2 rounded-xl bg-[#EAF4FF] text-[#0082E6] text-xs font-bold cursor-pointer">📊 Detail Indikator</button>
+                            <button type="button" onclick="printStudentReportPdf('${esc(s.id)}')"
+                                class="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer">🖨️ PDF</button>
+                        </div>
+                    </div>`;
+            }).join('') : `<div class="bg-white border border-[#EDF1F7] rounded-2xl p-8 text-center text-xs text-slate-400">Tidak ada siswa sesuai filter KPI saat ini.</div>`;
+
+            container.innerHTML = `
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h2 class="text-xl font-extrabold tracking-tight text-[#1E293B]">KPI Siswa</h2>
+                            <span class="font-mono text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#EAF4FF] text-[#0082E6] border border-[#CBE5FF]">Target KKM ≥ ${cfg.targetScore}</span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-0.5">Skor otomatis terbobot: Project ${w.project}% • Deadline ${w.deadline}% • Daily Task ${w.dailyTask}% • Minim Revisi ${w.revision}% • Materi ${w.material}%</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <button type="button" onclick="toggleKpiSettingsPanel()"
+                            class="px-3.5 py-2 rounded-xl ${kpiFilterState.showSettings ? 'bg-[#0095FF] text-white' : 'bg-white border border-[#E2E8F0] hover:border-[#0095FF] text-[#1E293B]'} text-xs font-bold transition cursor-pointer">
+                            ⚙️ ${canEditCfg ? 'Atur Bobot & Target' : 'Lihat Bobot'}
+                        </button>
+                        <button type="button" onclick="exportKpiExcel()"
+                            class="px-3.5 py-2 rounded-xl bg-[#E2F5F2] hover:bg-[#4CB6A7] text-[#1D5E55] hover:text-white text-xs font-bold transition cursor-pointer">
+                            📥 Export Excel (.xlsx)
+                        </button>
+                        <button type="button" onclick="printFilteredKpiReportsPdf()"
+                            class="px-3.5 py-2 rounded-xl bg-[#EAF4FF] hover:bg-[#0095FF] text-[#0082E6] hover:text-white text-xs font-bold transition cursor-pointer">
+                            🖨️ Cetak PDF Rapor (${filtered.length})
+                        </button>
+                    </div>
+                </div>
+
+                ${settingsPanelHtml}
+
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                    <div class="bg-white border border-[#EDF1F7] rounded-2xl p-4 shadow-card">
+                        <div class="text-[11px] font-semibold text-slate-400">Rata-rata KPI</div>
+                        <div class="flex items-baseline gap-2 mt-1.5">
+                            <span class="text-2xl font-extrabold font-mono text-[#1E293B]">${avgScore}</span>
+                            <span class="text-[11px] font-bold px-2 py-0.5 rounded-md border ${avgGrade.badgeClass}">Grade ${avgGrade.grade}</span>
+                        </div>
+                        <div class="text-[11px] text-slate-400 mt-1">Dari ${totalStu} siswa terpantau</div>
+                    </div>
+                    <button type="button" onclick="setKpiFilter('grade', '${kpiFilterState.grade === 'target' ? 'all' : 'target'}')"
+                        class="text-left bg-white border ${kpiFilterState.grade === 'target' ? 'border-[#10B981] ring-2 ring-[#10B981]/20' : 'border-[#EDF1F7] hover:border-[#BBE9E2]'} rounded-2xl p-4 shadow-card transition cursor-pointer">
+                        <div class="text-[11px] font-semibold text-slate-400">Capai Target (≥ ${cfg.targetScore})</div>
+                        <div class="flex items-baseline gap-2 mt-1.5">
+                            <span class="text-2xl font-extrabold font-mono text-[#15803D]">${targetCount}</span>
+                            <span class="text-xs font-mono font-bold text-[#15803D]">${targetPct}%</span>
+                        </div>
+                        <div class="text-[11px] text-slate-400 mt-1">Klik untuk filter siswa tuntas</div>
+                    </button>
+                    <button type="button" onclick="setKpiFilter('grade', '${kpiFilterState.grade === 'below' ? 'all' : 'below'}')"
+                        class="text-left bg-white border ${kpiFilterState.grade === 'below' ? 'border-[#F13B6E] ring-2 ring-[#F13B6E]/20' : 'border-[#EDF1F7] hover:border-[#FECDD6]'} rounded-2xl p-4 shadow-card transition cursor-pointer">
+                        <div class="text-[11px] font-semibold text-slate-400">Perlu Pembinaan (&lt; ${cfg.targetScore})</div>
+                        <div class="flex items-baseline gap-2 mt-1.5">
+                            <span class="text-2xl font-extrabold font-mono text-[#E11D48]">${belowCount}</span>
+                            <span class="text-xs font-mono font-bold text-slate-400">siswa</span>
+                        </div>
+                        <div class="text-[11px] text-slate-400 mt-1">Klik untuk fokus pendampingan</div>
+                    </button>
+                    <div class="bg-white border border-[#EDF1F7] rounded-2xl p-4 shadow-card">
+                        <div class="text-[11px] font-semibold text-slate-400">🏆 Top Performer</div>
+                        <div class="text-sm font-extrabold text-[#1E293B] truncate mt-1.5" title="${esc(topItem?.student?.full_name || '-')}">${esc(topItem?.student?.full_name || '-')}</div>
+                        <div class="text-[11px] font-mono text-[#0082E6] font-bold mt-1">${topItem ? `Skor ${topItem.finalScore} (Grade ${topItem.grade}) • ${esc(topItem.student?.class_name || '-')}` : 'Belum ada data'}</div>
+                    </div>
+                </div>
+
+                <div class="bg-white border border-[#EDF1F7] rounded-2xl p-4 shadow-card space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold text-[#1E293B]">Rata-Rata KPI per Sub-Konsentrasi</span>
+                        ${kpiFilterState.subconc ? `<button type="button" onclick="setKpiFilter('subconc','')" class="text-[11px] font-bold text-[#0095FF] hover:underline cursor-pointer">Tampilkan Semua</button>` : `<span class="text-[10.5px] text-slate-400">Klik kartu untuk memfilter</span>`}
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">${subconcSummaryHtml}</div>
+                </div>
+
+                <div class="bg-white border border-[#EDF1F7] rounded-2xl p-4 shadow-card">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                        <input id="kpiSearchInput" type="search" value="${esc(kpiFilterState.search)}" oninput="setKpiFilter('search', this.value)"
+                            placeholder="Cari nama / username siswa..."
+                            class="px-3.5 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                        <select onchange="setKpiFilter('subconc', this.value)" class="px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]">
+                            <option value="">Semua Sub-Konsentrasi</option>
+                            ${SUBCONCS.map((sc) => `<option value="${esc(sc)}" ${kpiFilterState.subconc === sc ? 'selected' : ''}>${esc(sc)}</option>`).join('')}
+                        </select>
+                        <select onchange="setKpiFilter('className', this.value)" class="px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]">
+                            <option value="">Semua Kelas</option>
+                            ${classList.map((c) => `<option value="${esc(c)}" ${kpiFilterState.className === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                        </select>
+                        <select onchange="setKpiFilter('grade', this.value)" class="px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]">
+                            <option value="all" ${kpiFilterState.grade === 'all' ? 'selected' : ''}>Semua Status &amp; Predikat</option>
+                            <option value="target" ${kpiFilterState.grade === 'target' ? 'selected' : ''}>✓ Capai Target (≥ ${cfg.targetScore})</option>
+                            <option value="below" ${kpiFilterState.grade === 'below' ? 'selected' : ''}>⚠ Perlu Pembinaan (&lt; ${cfg.targetScore})</option>
+                            <option value="A" ${kpiFilterState.grade === 'A' ? 'selected' : ''}>Predikat A (90–100)</option>
+                            <option value="B" ${kpiFilterState.grade === 'B' ? 'selected' : ''}>Predikat B (${cfg.targetScore}–89)</option>
+                            <option value="C" ${kpiFilterState.grade === 'C' ? 'selected' : ''}>Predikat C (60–${Math.max(60, cfg.targetScore - 1)})</option>
+                            <option value="D" ${kpiFilterState.grade === 'D' ? 'selected' : ''}>Predikat D (&lt; 60)</option>
+                        </select>
+                        <select onchange="setKpiFilter('sortBy', this.value)" class="px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]">
+                            <option value="score_desc" ${kpiFilterState.sortBy === 'score_desc' ? 'selected' : ''}>Urutkan: Skor Tertinggi</option>
+                            <option value="score_asc" ${kpiFilterState.sortBy === 'score_asc' ? 'selected' : ''}>Urutkan: Skor Terendah</option>
+                            <option value="name_asc" ${kpiFilterState.sortBy === 'name_asc' ? 'selected' : ''}>Urutkan: Nama A–Z</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="hidden md:block bg-white border border-[#EDF1F7] rounded-2xl shadow-card overflow-hidden">
+                    <div class="overflow-x-auto anitrack-xscroll">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-[#FAFBFD] text-[10.5px] font-bold uppercase tracking-wide text-slate-400">
+                                    <th class="py-3 px-3 text-center w-12">#</th>
+                                    <th class="py-3 px-3">Siswa</th>
+                                    <th class="py-3 px-2.5">Project (${w.project}%)</th>
+                                    <th class="py-3 px-2.5">Deadline (${w.deadline}%)</th>
+                                    <th class="py-3 px-2.5">Daily (${w.dailyTask}%)</th>
+                                    <th class="py-3 px-2.5">Revisi (${w.revision}%)</th>
+                                    <th class="py-3 px-2.5">Materi (${w.material}%)</th>
+                                    <th class="py-3 px-3 text-center">Skor KPI</th>
+                                    <th class="py-3 px-3 text-right">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>${desktopRowsHtml}</tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="md:hidden space-y-3">${mobileCardsHtml}</div>
+            `;
+        }
+
+        global.toggleKpiSettingsPanel = function () {
+            kpiFilterState.showSettings = !kpiFilterState.showSettings;
+            renderKpiDashboard();
+        };
+
+        global.updateKpiWeightTotalBadge = function () {
+            const sum = ['kpiWProject', 'kpiWDeadline', 'kpiWDaily', 'kpiWRevision', 'kpiWMaterial']
+                .reduce((acc, id) => acc + (Number(document.getElementById(id)?.value) || 0), 0);
+            const badge = document.getElementById('kpiWeightTotalBadge');
+            if (!badge) return;
+            badge.textContent = `Total Bobot: ${sum}%`;
+            badge.className = `font-mono text-xs font-extrabold px-3 py-1 rounded-full border self-start sm:self-center ${
+                sum === 100
+                    ? 'bg-[#E3F6F3] text-[#157363] border-[#BBE9E2]'
+                    : 'bg-[#FFF0F4] text-[#D91C4A] border-[#FECDD6]'
+            }`;
+        };
+
+        global.saveKpiSettingsForm = async function () {
+            if (!isAnyAdmin(currentUser)) {
+                showToast('Pengaturan bobot KPI hanya dapat diubah oleh Admin / Superadmin.');
+                return;
+            }
+            const nextCfg = normalizeKpiConfig({
+                weights: {
+                    project: Number(document.getElementById('kpiWProject')?.value),
+                    deadline: Number(document.getElementById('kpiWDeadline')?.value),
+                    dailyTask: Number(document.getElementById('kpiWDaily')?.value),
+                    revision: Number(document.getElementById('kpiWRevision')?.value),
+                    material: Number(document.getElementById('kpiWMaterial')?.value)
+                },
+                targetScore: Number(document.getElementById('kpiTargetScore')?.value),
+                dailyTargetDays: Number(document.getElementById('kpiDailyTargetDays')?.value),
+                dailyWindowDays: Number(document.getElementById('kpiDailyWindowDays')?.value),
+                revisionPenalty: Number(document.getElementById('kpiRevPenalty')?.value)
+            });
+            const sumW = nextCfg.weights.project + nextCfg.weights.deadline + nextCfg.weights.dailyTask + nextCfg.weights.revision + nextCfg.weights.material;
+            if (sumW !== 100) {
+                showToast(`Total bobot harus tepat 100% (saat ini ${sumW}%).`);
+                return;
+            }
+            const btn = document.getElementById('saveKpiConfigBtn');
+            if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+            const { error } = await saveKpiConfig(nextCfg);
+            if (btn) { btn.disabled = false; btn.textContent = '✓ Simpan Pengaturan KPI'; }
+            if (error) {
+                showToast(`Gagal menyimpan pengaturan KPI: ${error.message}`);
+                return;
+            }
+            kpiConfigCache = nextCfg;
+            kpiFilterState.showSettings = false;
+            showToast('Pengaturan bobot & target KPI berhasil disimpan ✓');
+            renderKpiDashboard();
+        };
+
+        global.resetKpiSettingsDefault = async function () {
+            if (!isAnyAdmin(currentUser)) return;
+            if (!confirm('Kembalikan bobot & target KPI ke pengaturan default (Project 35%, Deadline 25%, Daily Task 15%, Revisi 15%, Materi 10%, Target 75)?')) return;
+            const def = normalizeKpiConfig(DEFAULT_KPI_CONFIG);
+            const { error } = await saveKpiConfig(def);
+            if (error) {
+                showToast(`Gagal mereset KPI: ${error.message}`);
+                return;
+            }
+            kpiConfigCache = def;
+            showToast('Bobot & target KPI dikembalikan ke default ✓');
+            renderKpiDashboard();
+        };
+
+        global.setKpiFilter = function (key, val) {
+            kpiFilterState[key] = val;
+            renderKpiDashboard();
+            if (key === 'search') {
+                const inp = document.getElementById('kpiSearchInput');
+                if (inp) {
+                    inp.focus();
+                    const len = String(val || '').length;
+                    try { inp.setSelectionRange(len, len); } catch { /* ignore */ }
+                }
+            }
+        };
+
+        global.exportKpiExcel = function () {
+            if (typeof global.XLSX === 'undefined') {
+                showToast('Library Excel (.xlsx) belum termuat.');
+                return;
+            }
+            const filtered = getFilteredKpiItems();
+            if (!filtered.length) {
+                showToast('Tidak ada data KPI siswa untuk diekspor.');
+                return;
+            }
+            const mentorMap = Object.fromEntries((projectDataCache.mentorsList || []).map((m) => [m.id, m]));
+            const kpiRows = buildKpiExcelSheetRows(filtered, mentorMap);
+            const cfg = kpiConfigCache;
+            const cfgRows = [
+                { Parameter: 'Tanggal Export', Nilai: formatDateTime(new Date().toISOString()) },
+                { Parameter: 'Bobot Ketuntasan Project', Nilai: `${cfg.weights.project}%` },
+                { Parameter: 'Bobot Ketepatan Deadline', Nilai: `${cfg.weights.deadline}%` },
+                { Parameter: 'Bobot Disiplin Daily Task', Nilai: `${cfg.weights.dailyTask}%` },
+                { Parameter: 'Bobot Minim Revisi', Nilai: `${cfg.weights.revision}%` },
+                { Parameter: 'Bobot Progres Materi', Nilai: `${cfg.weights.material}%` },
+                { Parameter: 'Target Minimal KPI (KKM)', Nilai: cfg.targetScore },
+                { Parameter: 'Target Hari Daily Task', Nilai: `${cfg.dailyTargetDays} hari${cfg.dailyWindowDays > 0 ? ` dalam ${cfg.dailyWindowDays} hari terakhir` : ' (semua waktu)'}` },
+                { Parameter: 'Penalti per 1x Revisi', Nilai: `-${cfg.revisionPenalty} poin` }
+            ];
+            const wb = global.XLSX.utils.book_new();
+            const kpiCols = [9, 26, 18, 10, 20, 24, 14, 18, 24, 16, 18, 16, 22, 16, 18, 13, 14, 14, 16, 13];
+            global.XLSX.utils.book_append_sheet(wb, makeWorksheet(kpiRows, kpiCols), 'Rekap KPI Siswa');
+            global.XLSX.utils.book_append_sheet(wb, makeWorksheet(cfgRows, [28, 42]), 'Bobot & Target KPI');
+            const ymd = getJakartaYmd(new Date());
+            global.XLSX.writeFile(wb, `KPI-Siswa-AniTrack-${ymd}.xlsx`);
+            showToast(`Export Excel KPI (${filtered.length} siswa) berhasil diunduh ✓`);
+        };
+
+        global.printFilteredKpiReportsPdf = function () {
+            const filtered = getFilteredKpiItems();
+            if (!filtered.length) {
+                showToast('Tidak ada siswa sesuai filter untuk dicetak.');
+                return;
+            }
+            if (filtered.length > 25 && !confirm(`Cetak PDF Rapor + KPI sekaligus untuk ${filtered.length} siswa?`)) return;
+            const labelParts = ['Rapor KPI & Jurnal Siswa'];
+            if (kpiFilterState.className) labelParts.push(`Kelas ${kpiFilterState.className}`);
+            if (kpiFilterState.subconc) labelParts.push(kpiFilterState.subconc);
+            printStudentsReportPdf(filtered.map((x) => x.student), buildStaffReportCtx(), `${labelParts.join(' — ')} (${filtered.length} Siswa)`);
+        };
+
+        global.openKpiDetailModal = function (studentId) {
+            const item = (kpiDataCache.items || []).find((x) => x.student?.id === studentId);
+            if (!item) { showToast('Data KPI siswa tidak ditemukan.'); return; }
+            const s = item.student;
+            const cfg = kpiConfigCache;
+            const w = cfg.weights;
+            const mentor = s.mentor_id ? (projectDataCache.mentorsList || []).find((m) => m.id === s.mentor_id) : null;
+            const bars = [
+                { name: 'Ketuntasan Project', weight: w.project, score: item.scores.project, detail: item.details.project },
+                { name: 'Ketepatan Deadline', weight: w.deadline, score: item.scores.deadline, detail: item.details.deadline },
+                { name: 'Disiplin Daily Task', weight: w.dailyTask, score: item.scores.dailyTask, detail: item.details.dailyTask },
+                { name: 'Kualitas / Minim Revisi', weight: w.revision, score: item.scores.revision, detail: item.details.revision },
+                { name: 'Progres Materi Ajar', weight: w.material, score: item.scores.material, detail: item.details.material }
+            ];
+
+            document.getElementById('kpiDetailModal')?.remove();
+            const overlay = document.createElement('div');
+            overlay.id = 'kpiDetailModal';
+            overlay.className = 'fixed inset-0 z-[95] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4';
+            overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+            overlay.innerHTML = `
+                <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 space-y-4">
+                    <div class="flex items-start justify-between gap-3 pb-3 border-b border-[#EDF1F7]">
+                        <div class="min-w-0">
+                            <div class="text-base font-extrabold text-[#1E293B] truncate">${esc(s.full_name || '-')}</div>
+                            <div class="text-xs text-slate-400 mt-0.5">${esc(s.class_name || '-')} • ${esc(s.sub_concentration || 'Belum diatur')}${mentor ? ` • Pembimbing: ${esc(mentor.full_name)}` : ''}</div>
+                        </div>
+                        <button type="button" onclick="document.getElementById('kpiDetailModal')?.remove()"
+                            class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold text-sm flex items-center justify-center shrink-0 cursor-pointer">✕</button>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-3 p-4 rounded-2xl border ${item.badgeClass}">
+                        <div>
+                            <div class="text-[11px] font-bold uppercase tracking-wide opacity-80">Skor KPI Akhir</div>
+                            <div class="text-3xl font-extrabold font-mono mt-0.5">${item.finalScore}<span class="text-sm font-bold opacity-75"> / 100</span></div>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-lg font-extrabold">Predikat ${item.grade}</div>
+                            <div class="text-xs font-semibold">${esc(item.gradeLabel)} • ${item.meetsTarget ? `✓ Capai Target (≥${cfg.targetScore})` : `⚠ Di bawah Target (${cfg.targetScore})`}</div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-3">
+                        ${bars.map((b) => {
+                            const m = getKpiGradeMeta(b.score, cfg.targetScore);
+                            return `
+                                <div class="bg-[#FAFBFD] border border-[#EDF1F7] rounded-xl p-3">
+                                    <div class="flex items-center justify-between gap-2 text-xs">
+                                        <span class="font-bold text-[#1E293B]">${esc(b.name)} <span class="font-mono text-[10.5px] text-slate-400">(${b.weight}%)</span></span>
+                                        <span class="font-mono font-extrabold text-[#1E293B]">${b.score}/100</span>
+                                    </div>
+                                    <div class="h-2 bg-slate-200/80 rounded-full overflow-hidden mt-1.5">
+                                        <div class="h-full rounded-full" style="width:${b.score}%;background:${m.barColor};"></div>
+                                    </div>
+                                    <div class="text-[11px] text-slate-500 mt-1">${esc(b.detail)}</div>
+                                </div>`;
+                        }).join('')}
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#EDF1F7]">
+                        <button type="button" onclick="document.getElementById('kpiDetailModal')?.remove(); openStudentFlowchart('${esc(s.id)}')"
+                            class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">📊 Flowchart Progres</button>
+                        <button type="button" onclick="document.getElementById('kpiDetailModal')?.remove(); printStudentReportPdf('${esc(s.id)}')"
+                            class="px-4 py-2 rounded-xl bg-[#0095FF] hover:bg-[#0082E6] text-white text-xs font-bold shadow-blueGlow cursor-pointer">🖨️ Cetak Rapor PDF</button>
+                    </div>
+                </div>`;
+            document.body.appendChild(overlay);
+        };
+
         global.refreshAllData = async function () {
             const icon = document.getElementById('refreshIcon');
             icon?.classList.add('animate-spin');
             await Promise.all([loadGlobalAnnouncement(), refreshMetrics(), loadMaterials(), loadDailyTaskFeed(), loadProjectTracker(), extraRefresh()]);
+            if (kpiDataCache.loaded || activeTab === 'kpi') await loadKpiDashboard();
             setTimeout(() => icon?.classList.remove('animate-spin'), 400);
         };
 
@@ -9564,9 +10594,11 @@
             applyRoleRestrictionsUI();
             updateMentorWaBanner();
         });
-        Promise.all([loadGlobalAnnouncement(), refreshMetrics(), loadMaterials(), loadDailyTaskFeed(), loadProjectTracker(), extraRefresh()]);
+        Promise.all([loadGlobalAnnouncement(), refreshMetrics(), loadMaterials(), loadDailyTaskFeed(), loadProjectTracker(), extraRefresh()])
+            .then(() => loadKpiDashboard())
+            .catch(() => {});
 
-        return { refreshMetrics, loadMaterials, loadDailyTaskFeed, loadProjectTracker };
+        return { refreshMetrics, loadMaterials, loadDailyTaskFeed, loadProjectTracker, loadKpiDashboard };
     }
 
     global.AniTrack = {
@@ -9628,6 +10660,16 @@
         getJakartaYmd,
         evaluateSubmissionTimeliness,
         computeStudentIssueStats,
+        KPI_CONFIG_KEY,
+        DEFAULT_KPI_CONFIG,
+        normalizeKpiConfig,
+        loadKpiConfig,
+        saveKpiConfig,
+        getKpiGradeMeta,
+        computeStudentKpi,
+        buildKpiDailyIndex,
+        buildKpiMaterialIndex,
+        buildKpiExcelSheetRows,
         parseFeedbackLogMap,
         appendFeedbackLogEntry,
         loadHomeroomMap,

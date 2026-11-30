@@ -18,8 +18,8 @@ Dokumen ini menjadi ringkasan konteks proyek **AniTrack (SMKN 4 Malang — Jurus
 ## 2. Struktur File Utama
 - **Portal Web (4 Halaman)**:
   - `index.html` — Halaman Login (persistent 1x login via `localStorage` + RPC `anitrack_login` + tombol *Pasang Aplikasi*).
-  - `admin.html` — Portal **Superadmin & Admin Operasional** (menu terpisah: *Pengingat Pagi WA*, *Balas Otomatis WA + Simulasi Live `cek zahira`*, *Drive & Export*, *Plotting Akun*, dll.).
-  - `pembimbing.html` — Portal **Guru Pembimbing / PJ Sub-Konsentrasi**.
+  - `admin.html` — Portal **Superadmin & Admin Operasional** (menu terpisah: *KPI Siswa*, *Pengingat Pagi WA*, *Balas Otomatis WA + Simulasi Live `cek zahira`*, *Drive & Export*, *Plotting Akun*, dll.).
+  - `pembimbing.html` — Portal **Guru Pembimbing / PJ Sub-Konsentrasi** (termasuk *KPI Siswa* bimbingan & rapor PDF).
   - `siswa.html` — Portal **Siswa** (Daily Task gate, Materi, Project Tracker, Project Update per Tugas Project + Catatan Revisi per tahapan, Akun Saya).
   - *(Pemantauan Orang Tua/Wali dilakukan langsung via **WhatsApp Bot** dengan perintah `cek <nama/username>`, halaman `pantau.html` dihapus agar tidak duplikat.)*
 - **Core & PWA**:
