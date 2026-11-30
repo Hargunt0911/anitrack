@@ -3,17 +3,17 @@ set "BOT_DIR=%~dp0"
 set "STARTUP_VBS=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\AniTrack-WA-Bot.vbs"
 
 (
-echo Set fso = CreateObject("Scripting.FileSystemObject"^)
 echo Set WshShell = CreateObject("WScript.Shell"^)
-echo WshShell.CurrentDirectory = "%BOT_DIR:~0,-1%"
-echo nodeExe = "C:\Program Files\nodejs\node.exe"
-echo If Not fso.FileExists(nodeExe^) Then nodeExe = "node"
-echo WshShell.Run """" ^& nodeExe ^& """ index.js", 0, False
+echo WshShell.Run "wscript.exe """ ^& "%BOT_DIR%jalankan-senyap.vbs" ^& """", 0, False
 ) > "%STARTUP_VBS%"
+
+REM Langsung nyalakan bot secara senyap sekarang juga (jika belum berjalan)
+start "" wscript.exe "%BOT_DIR%jalankan-senyap.vbs"
 
 echo.
 echo ============================================================
 echo  Auto-Start Background SENYAP BERHASIL dipasang!
+echo  - Bot sudah langsung aktif di background sekarang juga
 echo  - Tidak membuka jendela CMD
 echo  - Tidak membuka browser / tab WhatsApp Web
 echo  - Otomatis jalan tersembunyi setiap PC kantor menyala

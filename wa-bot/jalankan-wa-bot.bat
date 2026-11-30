@@ -1,30 +1,18 @@
 @echo off
-title AniTrack WhatsApp Bot (Jam 07:00 WIB)
 cd /d "%~dp0"
-
-set "NODE_BIN=node"
-if exist "C:\Program Files\nodejs\node.exe" (
-    set "PATH=C:\Program Files\nodejs;%PATH%"
-    set "NODE_BIN=C:\Program Files\nodejs\node.exe"
-)
 
 if not exist "node_modules" (
     echo [AniTrack WA Bot] Memasang library pertama kali...
     call npm install
 )
 
-echo.
-echo ============================================================
-echo   AniTrack WhatsApp Bot — PC Lokal (Tanpa Docker)
-echo   Panel Scan QR & Tes: http://127.0.0.1:3001
-echo ============================================================
-echo.
+REM Jalankan bot 100%% tersembunyi di background (tanpa jendela CMD tetap terbuka)
+start "" wscript.exe "%~dp0jalankan-senyap.vbs"
 
-start "" "http://127.0.0.1:3001"
-
-:loop
-"%NODE_BIN%" index.js
-echo.
-echo [AniTrack WA Bot] Bot berhenti, menyalakan ulang dalam 5 detik...
-timeout /t 5 /nobreak >nul
-goto loop
+REM Buka panel web hanya jika PANEL_ENABLED bukan false (dan browser boleh ditutup kapan saja)
+findstr /I /R "^PANEL_ENABLED=false" ".env" >nul 2>&1
+if errorlevel 1 (
+    timeout /t 2 /nobreak >nul
+    start "" "http://127.0.0.1:3001"
+)
+exit /b 0

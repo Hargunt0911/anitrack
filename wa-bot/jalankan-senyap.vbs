@@ -4,11 +4,28 @@ Set WshShell = CreateObject("WScript.Shell")
 
 botDir = fso.GetParentFolderName(WScript.ScriptFullName)
 WshShell.CurrentDirectory = botDir
+scriptPath = botDir & "\index.js"
 
-nodeExe = "C:\Program Files\nodejs\node.exe"
-If Not fso.FileExists(nodeExe) Then
-  nodeExe = "node"
+' Cegah jalan dobel jika bot AniTrack sudah aktif di background
+alreadyRunning = False
+On Error Resume Next
+Set wmi = GetObject("winmgmts:\\.\root\cimv2")
+Set procs = wmi.ExecQuery("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'node.exe'")
+For Each p In procs
+  If Not IsNull(p.CommandLine) Then
+    If InStr(1, p.CommandLine, scriptPath, vbTextCompare) > 0 Then
+      alreadyRunning = True
+      Exit For
+    End If
+  End If
+Next
+On Error GoTo 0
+
+If Not alreadyRunning Then
+  nodeExe = "C:\Program Files\nodejs\node.exe"
+  If Not fso.FileExists(nodeExe) Then
+    nodeExe = "node"
+  End If
+  ' Jalankan senyap penuh (windowStyle = 0 -> tanpa jendela CMD sama sekali)
+  WshShell.Run """" & nodeExe & """ """ & scriptPath & """", 0, False
 End If
-
-' Jalankan senyap (windowStyle = 0 -> tersembunyi penuh, tidak muncul di taskbar)
-WshShell.Run """" & nodeExe & """ index.js", 0, False
