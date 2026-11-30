@@ -3147,11 +3147,12 @@
                         const cfg = JSON.parse(cfgRow.value);
                         loadedCfg = cfg || {};
                         if (isAdminStaff) {
-                            const waChk = document.getElementById('waChannelEnabled');
-                            if (waChk) waChk.checked = cfg.waEnabled !== undefined ? Boolean(cfg.waEnabled) : true;
                             const effectiveProv = (!cfg.apiToken && (!cfg.provider || cfg.provider === 'fonnte'))
                                 ? 'local_pc'
                                 : (cfg.provider || 'local_pc');
+                            const isLegacyTelegramOnly = Boolean(cfg.tgEnabled && cfg.waEnabled === false && !cfg.apiToken);
+                            const waChk = document.getElementById('waChannelEnabled');
+                            if (waChk) waChk.checked = isLegacyTelegramOnly ? true : (cfg.waEnabled !== undefined ? Boolean(cfg.waEnabled) : true);
                             document.getElementById('waProviderSelect').value = effectiveProv;
                             if (cfg.apiToken) document.getElementById('waApiTokenInput').value = cfg.apiToken;
                             if (cfg.customUrl) document.getElementById('waCustomUrlInput').value = cfg.customUrl;
@@ -3307,6 +3308,11 @@
                     return;
                 }
                 const cfg = readWaConfigForm();
+                if (cfg.enabled && cfg.provider === 'local_pc' && !cfg.waEnabled) {
+                    cfg.waEnabled = true;
+                    const waChk = document.getElementById('waChannelEnabled');
+                    if (waChk) waChk.checked = true;
+                }
                 const btn = document.getElementById('saveWaConfigBtn');
                 const waReady = cfg.waEnabled && Boolean(cfg.apiToken || cfg.provider === 'custom_webhook' || cfg.provider === 'local_pc');
                 if (cfg.enabled && !waReady) {
