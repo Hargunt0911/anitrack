@@ -658,3 +658,19 @@ BEGIN
         EXECUTE 'CREATE POLICY "wa_logs_admin_only" ON public.wa_notification_logs FOR ALL TO anon, authenticated USING (public.anitrack_is_admin()) WITH CHECK (public.anitrack_is_admin())';
     END IF;
 END $$;
+
+-- 6I. student_material_progress (Jika tabel ada: khusus Staff atau siswa pemilik baris)
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'student_material_progress') THEN
+        EXECUTE 'ALTER TABLE public.student_material_progress ENABLE ROW LEVEL SECURITY';
+        EXECUTE 'DROP POLICY IF EXISTS "Allow all on student_material_progress" ON public.student_material_progress';
+        EXECUTE 'DROP POLICY IF EXISTS "student_material_progress_select_staff_or_self" ON public.student_material_progress';
+        EXECUTE 'DROP POLICY IF EXISTS "student_material_progress_write_staff_or_self" ON public.student_material_progress';
+        EXECUTE 'CREATE POLICY "student_material_progress_select_staff_or_self" ON public.student_material_progress FOR SELECT TO anon, authenticated USING (public.anitrack_is_staff() OR student_id = public.anitrack_current_user_id())';
+        EXECUTE 'CREATE POLICY "student_material_progress_write_staff_or_self" ON public.student_material_progress FOR ALL TO anon, authenticated USING (public.anitrack_is_staff() OR student_id = public.anitrack_current_user_id()) WITH CHECK (public.anitrack_is_staff() OR student_id = public.anitrack_current_user_id())';
+    END IF;
+END $$;
+
+-- Trigger function tidak perlu bisa dipanggil langsung lewat RPC publik
+REVOKE EXECUTE ON FUNCTION public.anitrack_hash_password_trigger() FROM PUBLIC, anon, authenticated;

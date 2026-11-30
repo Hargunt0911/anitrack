@@ -60,7 +60,8 @@ Dokumen ini menjadi ringkasan konteks proyek **AniTrack (SMKN 4 Malang — Jurus
 - [x] Project Update Mode Kartu 1-Ketuk + Catatan Revisi khusus per tahapan di semua role.
 - [x] Penghapusan penuh opsi Telegram (hanya WhatsApp).
 - [x] Skrip keamanan `supabase-security-hardening.sql` & dukungan sesi token di Web + APK + WA Bot.
-- [ ] **Aktivasi 1x di Supabase**: Jalankan `supabase-security-hardening.sql` di Supabase Dashboard → SQL Editor → Run.
-- [ ] **Setup WA Bot di PC Sekolah**: `git clone`, `cd wa-bot && npm install --maxsockets=4 --fetch-retries=5`, buat `wa-bot/.env` berisi `SUPABASE_SERVICE_ROLE_KEY`, jalankan setelah SIM selesai warm-up 5–7 hari.
+- [x] **Aktivasi 1x di Supabase**: Terverifikasi aktif di database live (`112/112` password sudah Bcrypt, kolom `pin_or_password` dicabut dari `anon`, tabel `app_sessions`, RPC `anitrack_*`, dan RLS ketat aktif).
+- [ ] **Patch kecil 1x di Supabase SQL Editor**: Tutup policy lama `Allow all on student_material_progress` & cabut `EXECUTE` trigger `anitrack_hash_password_trigger()` (sudah ditambahkan di bagian akhir `supabase-security-hardening.sql`).
+- [ ] **Finalisasi WA Bot di PC Sekolah**: Dependensi (`wa-bot/node_modules`) & template `wa-bot/.env` lokal sudah siap — tinggal isi `SUPABASE_SERVICE_ROLE_KEY` di `wa-bot/.env` lalu jalankan `wa-bot/jalankan-wa-bot.bat` setelah SIM selesai warm-up 5–7 hari.
 - [ ] *(Opsional)* Tambahkan 4 GitHub Secrets Release Keystore agar update APK ke depan bisa langsung menimpa tanpa Uninstall.
 - [ ] *(Opsional)* Jika ingin notifikasi HP instan (<1 detik seperti WA, bukan 15 menit via WorkManager), bisa upgrade ke Firebase Cloud Messaging (FCM gratis).

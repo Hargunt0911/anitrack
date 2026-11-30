@@ -11,6 +11,8 @@ mobile-app/assets/
 mobile-app/dist/
 *.key
 *.pem
+*.jks
+*.keystore
 *.log
 .DS_Store
 Thumbs.db
