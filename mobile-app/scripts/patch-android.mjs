@@ -229,9 +229,18 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -299,7 +308,9 @@ public class AniTrackNotifWorker extends Worker {
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(10000);
         conn.setRequestProperty("apikey", SUPABASE_KEY);
-        conn.setRequestProperty("Authorization", "Bearer " + SUPABASE_KEY);
+        if (!SUPABASE_KEY.startsWith("sb_")) {
+            conn.setRequestProperty("Authorization", "Bearer " + SUPABASE_KEY);
+        }
         if (sessionToken != null && !sessionToken.isEmpty()) {
             conn.setRequestProperty("x-anitrack-session", sessionToken);
         }
@@ -360,7 +371,8 @@ public class AniTrackNotifWorker extends Worker {
             }
 
             if ("student".equals(role)) {
-                // 2A. Khusus Siswa: Cek perubahan Project Update & Catatan Revisi per tahapan
+                String userSubconc = prefs.getString("user_subconc", "");
+                // 2A. Khusus Siswa: Cek perubahan Project Update & Catatan Revisi per tahapan (dukung by_task & legacy)
                 String ckKey = URLEncoder.encode("proj_checklist_row::" + userId, "UTF-8");
                 String ckRaw = fetchJson("app_settings?select=value,updated_at&key=eq." + ckKey + "&limit=1", sessionToken);
                 if (ckRaw != null) {
@@ -376,8 +388,24 @@ public class AniTrackNotifWorker extends Worker {
                                 String body = "Status tahapan produksi kamu baru saja diperbarui oleh Guru PJ.";
                                 try {
                                     JSONObject val = new JSONObject(row.optString("value", "{}"));
-                                    JSONObject items = val.optJSONObject("items");
-                                    JSONObject itemNotes = val.optJSONObject("item_notes");
+                                    JSONObject targetEntry = val;
+                                    JSONObject byTask = val.optJSONObject("by_task");
+                                    if (byTask != null && byTask.length() > 0) {
+                                        String newestEntryTs = "";
+                                        Iterator<String> tKeys = byTask.keys();
+                                        while (tKeys.hasNext()) {
+                                            String tk = tKeys.next();
+                                            JSONObject ent = byTask.optJSONObject(tk);
+                                            if (ent == null) continue;
+                                            String entTs = ent.optString("updated_at", "");
+                                            if (newestEntryTs.isEmpty() || entTs.compareTo(newestEntryTs) >= 0) {
+                                                newestEntryTs = entTs;
+                                                targetEntry = ent;
+                                            }
+                                        }
+                                    }
+                                    JSONObject items = targetEntry.optJSONObject("items");
+                                    JSONObject itemNotes = targetEntry.optJSONObject("item_notes");
                                     String revStage = "";
                                     String revDetail = "";
                                     if (items != null) {
@@ -396,8 +424,8 @@ public class AniTrackNotifWorker extends Worker {
                                     if (!revStage.isEmpty()) {
                                         title = "🔴 Revisi Project Update: " + revStage;
                                         body = !revDetail.isEmpty() ? revDetail : ("Tahapan " + revStage + " memerlukan revisi. Cek detail di AniTrack.");
-                                    } else if (!val.optString("notes", "").trim().isEmpty()) {
-                                        body = val.optString("notes", "").trim();
+                                    } else if (!targetEntry.optString("notes", "").trim().isEmpty()) {
+                                        body = targetEntry.optString("notes", "").trim();
                                     }
                                 } catch (Exception ignored) {
                                 }
@@ -428,6 +456,102 @@ public class AniTrackNotifWorker extends Worker {
                             }
                         }
                     }
+                }
+
+                // 2C. Khusus Siswa: Pengingat Deadline H-2, H-1, Hari-H & Terlambat (maks 1x per hari, mulai 06:00 WIB)
+                try {
+                    TimeZone wibTz = TimeZone.getTimeZone("Asia/Jakarta");
+                    Calendar calNow = Calendar.getInstance(wibTz);
+                    int hourWib = calNow.get(Calendar.HOUR_OF_DAY);
+                    SimpleDateFormat ymdFmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                    ymdFmt.setTimeZone(wibTz);
+                    String todayYmd = ymdFmt.format(calNow.getTime());
+                    String lastDlYmd = prefs.getString("last_deadline_notif_ymd", "");
+
+                    if (hourWib >= 6 && !todayYmd.equals(lastDlYmd)) {
+                        String tasksRaw = fetchJson("project_tasks?select=id,title,sub_concentration,due_date&order=due_date.asc", sessionToken);
+                        String allSubsRaw = fetchJson("project_submissions?select=project_task_id,status&student_id=eq." + URLEncoder.encode(userId, "UTF-8"), sessionToken);
+                        if (tasksRaw != null) {
+                            Map<String, String> subStatusMap = new HashMap<>();
+                            if (allSubsRaw != null) {
+                                JSONArray sArr = new JSONArray(allSubsRaw);
+                                for (int i = 0; i < sArr.length(); i++) {
+                                    JSONObject so = sArr.getJSONObject(i);
+                                    subStatusMap.put(so.optString("project_task_id", ""), so.optString("status", "belum_mulai"));
+                                }
+                            }
+
+                            SimpleDateFormat utcFmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                            utcFmt.setTimeZone(TimeZone.getTimeZone("UTC"));
+                            Date todayUtc = utcFmt.parse(todayYmd);
+                            long todayMs = todayUtc != null ? todayUtc.getTime() : 0L;
+
+                            List<String> lines = new ArrayList<>();
+                            int dueTodayCnt = 0;
+                            int dueTomorrowCnt = 0;
+                            int dueH2Cnt = 0;
+                            int overdueCnt = 0;
+
+                            JSONArray tArr = new JSONArray(tasksRaw);
+                            for (int i = 0; i < tArr.length(); i++) {
+                                JSONObject t = tArr.getJSONObject(i);
+                                String dueStr = t.optString("due_date", "");
+                                if (dueStr == null || dueStr.length() < 10) continue;
+                                String taskSc = t.optString("sub_concentration", "");
+                                if (!taskSc.isEmpty() && !"null".equalsIgnoreCase(taskSc) && !userSubconc.isEmpty() && !taskSc.equals(userSubconc)) {
+                                    continue;
+                                }
+                                String tid = t.optString("id", "");
+                                String st = subStatusMap.containsKey(tid) ? subStatusMap.get(tid) : "belum_mulai";
+                                if ("selesai".equals(st) || "menunggu_review".equals(st)) continue;
+
+                                Date dueDateObj = utcFmt.parse(dueStr.substring(0, 10));
+                                if (dueDateObj == null || todayMs == 0L) continue;
+                                long diffDays = Math.round((dueDateObj.getTime() - todayMs) / 86400000.0);
+                                if (diffDays > 2) continue;
+
+                                String tTitle = t.optString("title", "Tugas Project");
+                                String tag;
+                                if (diffDays < 0) {
+                                    overdueCnt++;
+                                    tag = "Telat " + Math.abs(diffDays) + "h";
+                                } else if (diffDays == 0) {
+                                    dueTodayCnt++;
+                                    tag = "HARI INI";
+                                } else if (diffDays == 1) {
+                                    dueTomorrowCnt++;
+                                    tag = "Besok (H-1)";
+                                } else {
+                                    dueH2Cnt++;
+                                    tag = "H-2";
+                                }
+                                if (lines.size() < 3) {
+                                    lines.add("• " + tTitle + " (" + tag + ")");
+                                }
+                            }
+
+                            int totalUrgent = overdueCnt + dueTodayCnt + dueTomorrowCnt + dueH2Cnt;
+                            if (totalUrgent > 0) {
+                                String dlTitle;
+                                if (dueTodayCnt > 0) dlTitle = "⏰ Deadline HARI INI — AniTrack";
+                                else if (overdueCnt > 0) dlTitle = "🔴 Ada Tugas Melewati Deadline!";
+                                else if (dueTomorrowCnt > 0) dlTitle = "⏳ Deadline Besok (H-1) — AniTrack";
+                                else dlTitle = "📅 Pengingat Deadline (H-2) — AniTrack";
+
+                                StringBuilder bodySb = new StringBuilder();
+                                for (int i = 0; i < lines.size(); i++) {
+                                    if (i > 0) bodySb.append("\\n");
+                                    bodySb.append(lines.get(i));
+                                }
+                                if (totalUrgent > lines.size()) {
+                                    bodySb.append("\\n...dan ").append(totalUrgent - lines.size()).append(" tugas lainnya.");
+                                }
+                                showLocalNotification(ctx, 2005, dlTitle, bodySb.toString());
+                                prefs.edit().putString("last_deadline_notif_ymd", todayYmd).apply();
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
                 }
             } else {
                 // 3. Khusus Pembimbing & Admin: Cek siswa yang baru setor tugas (menunggu_review)
@@ -555,9 +679,11 @@ public class MainActivity extends BridgeActivity {
                             ed.remove("last_ck_ts");
                             ed.remove("last_stu_sub_ts");
                             ed.remove("last_staff_rev_ts");
+                            ed.remove("last_deadline_notif_ymd");
                         }
                         ed.putString("user_id", uid);
                         ed.putString("user_role", obj.optString("role", "student"));
+                        ed.putString("user_subconc", obj.optString("sub_concentration", ""));
                         ed.putBoolean("is_admin", obj.optBoolean("isAdmin", false));
                         ed.putString("session_token", obj.optString("sessionToken", ""));
                         ed.apply();
@@ -587,7 +713,7 @@ public class MainActivity extends BridgeActivity {
                             getApplicationContext(),
                             9901,
                             "✅ Notifikasi AniTrack Aktif!",
-                            "Kamu akan otomatis menerima notifikasi HP saat ada pengumuman, revisi Project Update, atau setoran tugas baru."
+                            "Kamu akan otomatis menerima notifikasi HP saat ada pengumuman, deadline H-2 s/d Hari-H, revisi Project Update, atau setoran tugas baru."
                         );
                     });
                 }

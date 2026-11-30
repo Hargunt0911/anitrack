@@ -3099,6 +3099,7 @@
 
         const template = waConfig?.messageTemplate || '';
         const appUrl = (waConfig?.appUrl || '').trim();
+        const waOverdueOnly = waConfig?.waOverdueOnly !== undefined ? Boolean(waConfig.waOverdueOnly) : true;
         const queue = [];
         (students || []).forEach((s) => {
             const overdue = [];
@@ -3118,7 +3119,7 @@
 
                 if (diffDays < 0) {
                     overdue.push({ task: t, status: st, lateDays: Math.abs(diffDays) });
-                } else if (diffDays <= 2) {
+                } else if (!waOverdueOnly && diffDays <= 2) {
                     upcoming.push({ task: t, status: st, diffDays });
                 }
             });

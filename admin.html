@@ -1305,9 +1305,16 @@
                                 <label class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F5FBF7] border border-[#BBF7D0] cursor-pointer select-none">
                                     <div>
                                         <div class="text-xs font-extrabold text-[#15803D]">Kirim Otomatis Setiap Jam 07:00 WIB</div>
-                                        <div class="text-[11px] text-slate-500">Aktifkan untuk siswa H-2 s/d lewat deadline yang belum lapor selesai.</div>
+                                        <div class="text-[11px] text-slate-500">Aktifkan pengiriman WhatsApp pagi otomatis dari Bot WA PC Lokal.</div>
                                     </div>
                                     <input id="waScheduleEnabled" type="checkbox" checked class="w-4 h-4 rounded accent-[#16A34A] shrink-0" />
+                                </label>
+                                <label class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FFF5F7] border border-[#FECDD6] cursor-pointer select-none">
+                                    <div>
+                                        <div class="text-xs font-extrabold text-[#BE123C]">🚨 Khusus Siswa TERLAMBAT Saja (Disarankan)</div>
+                                        <div class="text-[11px] text-[#9F1239]/85">Pengingat H-2 s/d Hari-H ditangani notifikasi App Android. WA hanya dikirim jika sudah melewati deadline &amp; belum lapor selesai (lebih aman anti-ban).</div>
+                                    </div>
+                                    <input id="waOverdueOnlyEnabled" type="checkbox" checked class="w-4 h-4 rounded accent-[#E11D48] shrink-0" />
                                 </label>
                                 <div class="p-3.5 rounded-xl bg-[#FFFDF5] border border-[#FDE68A] space-y-2.5">
                                     <label class="flex items-center justify-between gap-3 cursor-pointer select-none">
@@ -1694,7 +1701,7 @@
         </nav>
     </div>
 
-    <script src="./anitrack-core.js?v=20261130c"></script>
+    <script src="./anitrack-core.js?v=20261130d"></script>
     <script>
         (function () {
             const A = window.AniTrack;
@@ -3109,6 +3116,7 @@
                     customUrl: (document.getElementById('waCustomUrlInput')?.value || '').trim(),
                     waTestPhone: (document.getElementById('waTestPhoneInput')?.value || '081259699623').trim(),
                     waDummyMode: Boolean(document.getElementById('waDummyModeEnabled')?.checked),
+                    waOverdueOnly: Boolean(document.getElementById('waOverdueOnlyEnabled')?.checked),
                     tgEnabled: false,
                     tgBotUsername: '',
                     tgBotToken: '',
@@ -3176,6 +3184,8 @@
                             if (waTestInp) waTestInp.value = cfg.waTestPhone || '081259699623';
                             const waDummyChk = document.getElementById('waDummyModeEnabled');
                             if (waDummyChk) waDummyChk.checked = cfg.waDummyMode !== undefined ? Boolean(cfg.waDummyMode) : true;
+                            const waOverdueChk = document.getElementById('waOverdueOnlyEnabled');
+                            if (waOverdueChk) waOverdueChk.checked = cfg.waOverdueOnly !== undefined ? Boolean(cfg.waOverdueOnly) : true;
                             if (cfg.appUrl) document.getElementById('waAppUrlInput').value = cfg.appUrl;
                             const tplEl = document.getElementById('waMessageTemplateInput');
                             if (tplEl) {

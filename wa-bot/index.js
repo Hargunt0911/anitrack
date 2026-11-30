@@ -374,10 +374,14 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
     const effectiveAppUrl = (waCfg.appUrl || APP_URL || '').trim();
     const messageTemplate = (waCfg.messageTemplate || '').trim();
     const isDummyMode = options.forceReal ? false : Boolean(waCfg.waDummyMode);
+    const waOverdueOnly = waCfg.waOverdueOnly !== undefined ? Boolean(waCfg.waOverdueOnly) : true;
     const dummyTargetPhone = normalizeWaPhone(options.dummyPhone || waCfg.waTestPhone || '081259699623');
 
     if (isDummyMode) {
       addLog(`Mode Percobaan Dummy AKTIF -> WA hanya dikirim 1 contoh ke ${formatWaLocal(dummyTargetPhone)} (tidak ke siswa asli).`);
+    }
+    if (waOverdueOnly) {
+      addLog('Mode WA Khusus Terlambat AKTIF -> pengingat H-2 s/d Hari-H ditangani App, WA hanya dikirim ke siswa yang sudah melewati deadline.');
     }
 
     const mentorMap = {};
@@ -416,7 +420,7 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
             lateDays: Math.abs(diffDays),
             status: st
           });
-        } else if (diffDays <= 2) {
+        } else if (!waOverdueOnly && diffDays <= 2) {
           upcomingList.push({
             id: t.id,
             title: t.title,
