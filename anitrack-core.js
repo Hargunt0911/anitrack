@@ -87,6 +87,34 @@
     let toastTimer = null;
 
     // ==================== AUTH & SESSION (LOGIN SEKALI SAJA — PERSISTENT LOCALSTORAGE + SERVER TOKEN + ANDROID BRIDGE) ====================
+    async function sendAniTrackPush(payload = {}) {
+        try {
+            const tok = getSessionToken();
+            if (!tok) return { ok: false, error: 'Belum login' };
+            const res = await fetch(`${SUPABASE_URL}/functions/v1/send-fcm-push`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    apikey: SUPABASE_ANON_KEY,
+                    'x-anitrack-session': tok
+                },
+                body: JSON.stringify(payload || {})
+            });
+            return await res.json().catch(() => ({ ok: res.ok }));
+        } catch (err) {
+            return { ok: false, error: err?.message || 'Network error' };
+        }
+    }
+
+    async function registerNativeFcmToken(tokenStr) {
+        try {
+            const clean = String(tokenStr || '').trim();
+            if (!supabase || !clean || clean.length < 20 || !getSessionToken()) return;
+            await supabase.rpc('anitrack_register_push_token', { p_token: clean, p_platform: 'android' });
+        } catch { /* silent */ }
+    }
+    global.__onAniTrackFcmToken = registerNativeFcmToken;
+
     function syncNativeAndroidSession(user) {
         try {
             if (!global.AniTrackNative) return;
@@ -101,6 +129,10 @@
                         class_name: user.class_name || '',
                         sub_concentration: user.sub_concentration || ''
                     }));
+                }
+                if (typeof global.AniTrackNative.getFcmToken === 'function') {
+                    const tok = global.AniTrackNative.getFcmToken();
+                    if (tok) registerNativeFcmToken(tok);
                 }
             } else if (typeof global.AniTrackNative.clearSession === 'function') {
                 global.AniTrackNative.clearSession();
@@ -1571,7 +1603,16 @@
             value: clean,
             updated_at: new Date().toISOString()
         }, { onConflict: 'key' });
-        if (!res.error) renderGlobalAnnouncementBanner(clean);
+        if (!res.error) {
+            renderGlobalAnnouncementBanner(clean);
+            if (clean) {
+                sendAniTrackPush({
+                    mode: 'announcement',
+                    title: '📢 Pengumuman Baru — AniTrack',
+                    body: clean
+                });
+            }
+        }
         return res;
     }
 
@@ -2168,15 +2209,30 @@
         });
     }
 
-    global.testNativeNotification = function () {
+    global.testNativeNotification = async function () {
         try {
+            if (global.AniTrackNative && typeof global.AniTrackNative.getFcmToken === 'function') {
+                const tok = global.AniTrackNative.getFcmToken();
+                if (tok) await registerNativeFcmToken(tok);
+            }
+            showToast('Mengirim push notifikasi FCM ke HP Anda...');
+            const res = await sendAniTrackPush({ mode: 'test_self' });
+            if (res && res.ok && Number(res.sent || 0) > 0) {
+                showToast('✅ Push FCM terkirim! Notifikasi aktif walau aplikasi ditutup total 🔔');
+                return;
+            }
+            if (global.AniTrackNative && typeof global.AniTrackNative.testNotification === 'function') {
+                global.AniTrackNative.testNotification();
+                showToast('Notifikasi lokal terkirim 🔔 (Perbarui APK terbaru untuk Push FCM saat app ditutup)');
+                return;
+            }
+            showToast(res?.error || 'Belum ada HP Android yang terdaftar untuk akun ini.');
+        } catch {
             if (global.AniTrackNative && typeof global.AniTrackNative.testNotification === 'function') {
                 global.AniTrackNative.testNotification();
                 showToast('Notifikasi tes dikirim ke bar atas HP Android 🔔');
-                return;
             }
-        } catch { /* ignore */ }
-        showToast('Fitur tes notifikasi bar HP tersedia di aplikasi AniTrack Android (.apk).');
+        }
     };
 
     function openPwaGuideModal() {
@@ -8292,6 +8348,15 @@
             }
             document.getElementById('anitrackRevisionComposerModal')?.classList.add('hidden');
             showToast(`Catatan revisi${finalUrls.length ? ` + ${finalUrls.length} gambar` : ''} tersimpan ✓`);
+            if (stVal === 'revisi' || stVal === 'selesai') {
+                const taskTitle = taskObj?.title || 'Tugas Project';
+                sendAniTrackPush({
+                    mode: 'submission_review',
+                    student_id: studentId,
+                    title: stVal === 'revisi' ? `🔴 Revisi: ${taskTitle}` : `✅ Di-ACC: ${taskTitle}`,
+                    body: textVal || (stVal === 'revisi' ? 'Guru pembimbing memberikan catatan revisi baru.' : 'Selamat, tugas project kamu sudah dinyatakan tuntas.')
+                });
+            }
             loadProjectTracker();
         };
 
@@ -8876,6 +8941,16 @@
             showToast(normVal === 'revisi'
                 ? `Status "${colName}" → Revisi. Silakan tulis detail revisinya ↓`
                 : `Project Update "${colName}" → ${stOpt.label} ✓`);
+            if (normVal === 'revisi' || normVal === 'done') {
+                sendAniTrackPush({
+                    mode: 'project_update',
+                    student_id: studentId,
+                    title: normVal === 'revisi' ? `🔴 Revisi Project Update: ${colName}` : `✅ Tahapan Selesai: ${colName}`,
+                    body: normVal === 'revisi'
+                        ? `Tahapan "${colName}" perlu revisi. Buka AniTrack untuk melihat catatan guru.`
+                        : `Tahapan "${colName}" kamu sudah ditandai Done oleh Guru PJ.`
+                });
+            }
             renderProjectUpdateView();
             global.requestAnimationFrame?.(() => {
                 global.scrollTo(0, sy);
@@ -8935,6 +9010,14 @@
             projectDataCache.checklistRowMap = rowMap;
             document.getElementById('anitrackStageNoteModal')?.classList.add('hidden');
             showToast(noteText ? `Catatan revisi "${colName}" tersimpan ✓` : `Catatan revisi "${colName}" dihapus.`);
+            if (noteText) {
+                sendAniTrackPush({
+                    mode: 'project_update',
+                    student_id: studentId,
+                    title: `🔴 Catatan Revisi: ${colName}`,
+                    body: noteText
+                });
+            }
             renderProjectUpdateView();
             global.requestAnimationFrame?.(() => global.scrollTo(0, sy));
         };
@@ -9682,6 +9765,16 @@
             btn.textContent = error ? 'Gagal' : 'Tersimpan ✓';
             if (!error) {
                 showToast(stVal === 'revisi' ? `Status Revisi ke-${nextRev} dicatat di Riwayat & dikirim ke siswa.` : 'Review project & log catatan tersimpan ✓');
+                if (stVal === 'revisi' || stVal === 'selesai') {
+                    const taskObj = (projectDataCache.allTasks || []).find((t) => t.id === taskId);
+                    const taskTitle = taskObj?.title || 'Tugas Project';
+                    sendAniTrackPush({
+                        mode: 'submission_review',
+                        student_id: studentId,
+                        title: stVal === 'revisi' ? `🔴 Revisi: ${taskTitle}` : `✅ Di-ACC: ${taskTitle}`,
+                        body: cleanInlineText || (stVal === 'revisi' ? 'Guru pembimbing memberikan catatan revisi baru.' : 'Selamat, tugas project kamu sudah dinyatakan tuntas.')
+                    });
+                }
                 loadProjectTracker();
             } else {
                 showToast(`Gagal menyimpan review: ${error.message}`);
@@ -10774,6 +10867,7 @@
         getSessionToken,
         setSessionToken,
         clearSessionToken,
+        sendAniTrackPush,
         ADMIN_ROLE_IDS_KEY,
         loadAdminRoleIds,
         saveAdminRoleIds,

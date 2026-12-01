@@ -1181,7 +1181,7 @@
         </nav>
     </div>
 
-    <script src="./anitrack-core.js?v=20261130h"></script>
+    <script src="./anitrack-core.js?v=20261201a"></script>
     <script>
             (function () {
                 const A = window.AniTrack;
@@ -2864,6 +2864,10 @@
                     A.showToast(driveUrl
                         ? 'Laporan tugas selesai terkirim! Menunggu review pembimbing ✓'
                         : 'Laporan tugas selesai terkirim! (Lengkapi Link Folder Google Drive kamu di atas jika belum) ✓');
+                    if (stVal === 'menunggu_review' && typeof A.sendAniTrackPush === 'function') {
+                        const taskTitle = card.querySelector('h3, .proj-task-title')?.textContent?.trim() || 'Tugas Project';
+                        A.sendAniTrackPush({ mode: 'student_submitted', task_title: taskTitle });
+                    }
                     loadStudentProjects();
                 };
 

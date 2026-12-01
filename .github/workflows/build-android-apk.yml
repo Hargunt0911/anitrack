@@ -58,7 +58,19 @@ jobs:
         working-directory: mobile-app
         run: npx cap sync android
 
-      - name: Patch Android Back Navigation
+      - name: Configure Firebase google-services.json (if configured)
+        working-directory: mobile-app
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$FIREBASE_GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$FIREBASE_GOOGLE_SERVICES_JSON_BASE64" | base64 -d > android/app/google-services.json
+            echo "OK: Firebase google-services.json installed for FCM Push"
+          else
+            echo "Note: FIREBASE_GOOGLE_SERVICES_JSON_BASE64 not set; FCM disabled"
+          fi
+
+      - name: Patch Android Back Navigation & FCM Push
         working-directory: mobile-app
         run: npm run patch:android
 

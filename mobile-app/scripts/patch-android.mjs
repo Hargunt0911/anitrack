@@ -70,6 +70,7 @@ fs.writeFileSync(
     `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="anitrack_splash_bg">#F3F6FB</color>
+    <color name="anitrack_notif_accent">#DC2626</color>
 </resources>
 `,
     'utf8'
@@ -80,6 +81,7 @@ fs.writeFileSync(
     `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="anitrack_splash_bg">#0B1120</color>
+    <color name="anitrack_notif_accent">#DC2626</color>
 </resources>
 `,
     'utf8'
@@ -176,7 +178,7 @@ fs.writeFileSync(
 );
 console.log('OK: Splash XML 1:1 & Android 12+ styles.xml terpasang');
 
-// ==================== 2. PATCH AndroidManifest.xml (POST_NOTIFICATIONS + REQUEST_INSTALL_PACKAGES) & file_paths.xml ====================
+// ==================== 2. PATCH AndroidManifest.xml (POST_NOTIFICATIONS + REQUEST_INSTALL_PACKAGES + FCM Service) & file_paths.xml ====================
 if (fs.existsSync(manifestPath)) {
     let manifest = fs.readFileSync(manifestPath, 'utf8');
     if (!manifest.includes('android.permission.POST_NOTIFICATIONS')) {
@@ -191,8 +193,29 @@ if (fs.existsSync(manifestPath)) {
             '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n\n    <application'
         );
     }
+    if (!manifest.includes('AniTrackFirebaseService')) {
+        const fcmBlock = `
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="anitrack_updates" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_anitrack" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/anitrack_notif_accent" />
+        <service
+            android:name=".AniTrackFirebaseService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+    </application>`;
+        manifest = manifest.replace('</application>', fcmBlock);
+    }
     fs.writeFileSync(manifestPath, manifest, 'utf8');
-    console.log('OK: POST_NOTIFICATIONS & REQUEST_INSTALL_PACKAGES terpasang di AndroidManifest.xml');
+    console.log('OK: POST_NOTIFICATIONS, REQUEST_INSTALL_PACKAGES & AniTrackFirebaseService terpasang di AndroidManifest.xml');
 }
 
 const xmlResDir = path.join(resDir, 'xml');
@@ -213,7 +236,19 @@ if (fs.existsSync(filePathsXml)) {
 }
 console.log('OK: file_paths.xml mendukung cache-path untuk In-App APK Updater');
 
-// ==================== 3. PATCH android/app/build.gradle (WorkManager + Auto versionCode/versionName) ====================
+// ==================== 3. PATCH build.gradle (WorkManager + Firebase Cloud Messaging + Auto versionCode/versionName) ====================
+const rootBuildGradlePath = path.join(process.cwd(), 'android', 'build.gradle');
+if (fs.existsSync(rootBuildGradlePath)) {
+    let rootGradle = fs.readFileSync(rootBuildGradlePath, 'utf8');
+    if (!rootGradle.includes('com.google.gms:google-services')) {
+        rootGradle = rootGradle.replace(
+            'dependencies {',
+            "dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'"
+        );
+        fs.writeFileSync(rootBuildGradlePath, rootGradle, 'utf8');
+        console.log('OK: classpath com.google.gms:google-services:4.4.2 ditambahkan ke android/build.gradle');
+    }
+}
 if (fs.existsSync(buildGradlePath)) {
     let gradle = fs.readFileSync(buildGradlePath, 'utf8');
     if (!gradle.includes('androidx.work:work-runtime')) {
@@ -222,6 +257,13 @@ if (fs.existsSync(buildGradlePath)) {
             'dependencies {\n    implementation "androidx.work:work-runtime:2.9.0"'
         );
         console.log('OK: androidx.work:work-runtime:2.9.0 ditambahkan ke build.gradle');
+    }
+    if (!gradle.includes('com.google.firebase:firebase-messaging')) {
+        gradle = gradle.replace(
+            'dependencies {',
+            'dependencies {\n    implementation "com.google.firebase:firebase-messaging:24.1.0"'
+        );
+        console.log('OK: com.google.firebase:firebase-messaging:24.1.0 ditambahkan ke build.gradle');
     }
     const runNum = Math.max(1, Number(process.env.GITHUB_RUN_NUMBER || 1));
     const nextVersionCode = 100 + runNum;
@@ -369,6 +411,10 @@ public class AniTrackNotifWorker extends Worker {
         boolean isAdmin = prefs.getBoolean("is_admin", false);
         String sessionToken = prefs.getString("session_token", "");
         if (userId == null || userId.isEmpty()) {
+            return Result.success();
+        }
+        // Jika FCM push instan sudah aktif di perangkat ini, hindari notifikasi duplikat dari WorkManager
+        if (!prefs.getString("fcm_token", "").isEmpty()) {
             return Result.success();
         }
 
@@ -632,6 +678,127 @@ public class AniTrackNotifWorker extends Worker {
 fs.writeFileSync(path.join(javaPkgDir, 'AniTrackNotifWorker.java'), workerJava, 'utf8');
 console.log('OK: AniTrackNotifWorker.java dibuat untuk pengecekan notifikasi latar belakang');
 
+// ==================== 4B. CREATE AniTrackFirebaseService.java (FCM PUSH INSTAN SAAT APP DITUTUP) ====================
+const fcmServiceJava = `package id.sch.smkn4malang.anitrack;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import androidx.annotation.NonNull;
+import com.google.firebase.messaging.FirebaseMessagingService;
+import com.google.firebase.messaging.RemoteMessage;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONObject;
+
+public class AniTrackFirebaseService extends FirebaseMessagingService {
+    private static final String SUPABASE_URL = "https://izgcmhsobexicceqklqm.supabase.co";
+    private static final String SUPABASE_KEY = "sb_publishable_T9eODcUv7nRBYgN-F24aRg_w-QOzKVu";
+
+    @Override
+    public void onNewToken(@NonNull String token) {
+        super.onNewToken(token);
+        SharedPreferences sp = getSharedPreferences(AniTrackNotifWorker.PREFS_NAME, Context.MODE_PRIVATE);
+        sp.edit().putString("fcm_token", token).apply();
+        String sessTok = sp.getString("session_token", "");
+        if (!sessTok.isEmpty()) {
+            registerTokenWithSupabaseAsync(token, sessTok);
+        }
+    }
+
+    @Override
+    public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
+        super.onMessageReceived(remoteMessage);
+        String title = "AniTrack SMKN 4 Malang";
+        String body = "Ada pembaruan baru di AniTrack.";
+        if (remoteMessage.getNotification() != null) {
+            if (remoteMessage.getNotification().getTitle() != null && !remoteMessage.getNotification().getTitle().isEmpty()) {
+                title = remoteMessage.getNotification().getTitle();
+            }
+            if (remoteMessage.getNotification().getBody() != null && !remoteMessage.getNotification().getBody().isEmpty()) {
+                body = remoteMessage.getNotification().getBody();
+            }
+        }
+        if (remoteMessage.getData() != null && !remoteMessage.getData().isEmpty()) {
+            String dTitle = remoteMessage.getData().get("title");
+            String dBody = remoteMessage.getData().get("body");
+            if (dTitle != null && !dTitle.isEmpty()) title = dTitle;
+            if (dBody != null && !dBody.isEmpty()) body = dBody;
+        }
+        int notifId = (int) (System.currentTimeMillis() & 0x7fffffff);
+        AniTrackNotifWorker.showLocalNotification(getApplicationContext(), notifId, title, body);
+    }
+
+    public static void registerTokenWithSupabaseAsync(final String fcmToken, final String sessionToken) {
+        if (fcmToken == null || fcmToken.trim().isEmpty() || sessionToken == null || sessionToken.trim().isEmpty()) {
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(SUPABASE_URL + "/rest/v1/rpc/anitrack_register_push_token");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(10000);
+                conn.setDoOutput(true);
+                conn.setRequestProperty("apikey", SUPABASE_KEY);
+                conn.setRequestProperty("x-anitrack-session", sessionToken.trim());
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("Accept", "application/json");
+
+                JSONObject payload = new JSONObject();
+                payload.put("p_token", fcmToken.trim());
+                payload.put("p_platform", "android");
+                byte[] outBytes = payload.toString().getBytes("UTF-8");
+                OutputStream os = conn.getOutputStream();
+                os.write(outBytes);
+                os.flush();
+                os.close();
+                conn.getResponseCode();
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+    }
+
+    public static void unregisterTokenWithSupabaseAsync(final String fcmToken, final String sessionToken) {
+        if (fcmToken == null || fcmToken.trim().isEmpty() || sessionToken == null || sessionToken.trim().isEmpty()) {
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(SUPABASE_URL + "/rest/v1/rpc/anitrack_unregister_push_token");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(8000);
+                conn.setDoOutput(true);
+                conn.setRequestProperty("apikey", SUPABASE_KEY);
+                conn.setRequestProperty("x-anitrack-session", sessionToken.trim());
+                conn.setRequestProperty("Content-Type", "application/json");
+
+                JSONObject payload = new JSONObject();
+                payload.put("p_token", fcmToken.trim());
+                byte[] outBytes = payload.toString().getBytes("UTF-8");
+                OutputStream os = conn.getOutputStream();
+                os.write(outBytes);
+                os.flush();
+                os.close();
+                conn.getResponseCode();
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+    }
+}
+`;
+fs.writeFileSync(path.join(javaPkgDir, 'AniTrackFirebaseService.java'), fcmServiceJava, 'utf8');
+console.log('OK: AniTrackFirebaseService.java dibuat untuk push notifikasi instan FCM');
+
 // ==================== 5. PATCH MainActivity.java ====================
 const mainActivityPath = path.join(javaPkgDir, 'MainActivity.java');
 const customMainActivity = `package id.sch.smkn4malang.anitrack;
@@ -662,6 +829,7 @@ import androidx.work.NetworkType;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 import com.getcapacitor.BridgeActivity;
+import com.google.firebase.messaging.FirebaseMessaging;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -693,6 +861,7 @@ public class MainActivity extends BridgeActivity {
         SharedPreferences prefs = getSharedPreferences(AniTrackNotifWorker.PREFS_NAME, Context.MODE_PRIVATE);
         if (!prefs.getString("user_id", "").isEmpty()) {
             scheduleBackgroundNotifWorker();
+            syncFcmTokenAsync();
         }
 
         WebView webView = getBridge() != null ? getBridge().getWebView() : null;
@@ -732,6 +901,7 @@ public class MainActivity extends BridgeActivity {
                         ed.putString("session_token", obj.optString("sessionToken", ""));
                         ed.apply();
                         scheduleBackgroundNotifWorker();
+                        syncFcmTokenAsync();
                     } catch (Exception ignored) {
                     }
                 }
@@ -739,8 +909,19 @@ public class MainActivity extends BridgeActivity {
                 @JavascriptInterface
                 public void clearSession() {
                     SharedPreferences sp = getSharedPreferences(AniTrackNotifWorker.PREFS_NAME, Context.MODE_PRIVATE);
+                    String prevFcm = sp.getString("fcm_token", "");
+                    String prevSess = sp.getString("session_token", "");
+                    if (!prevFcm.isEmpty() && !prevSess.isEmpty()) {
+                        AniTrackFirebaseService.unregisterTokenWithSupabaseAsync(prevFcm, prevSess);
+                    }
                     sp.edit().clear().apply();
                     WorkManager.getInstance(getApplicationContext()).cancelUniqueWork(WORK_NAME);
+                }
+
+                @JavascriptInterface
+                public String getFcmToken() {
+                    SharedPreferences sp = getSharedPreferences(AniTrackNotifWorker.PREFS_NAME, Context.MODE_PRIVATE);
+                    return sp.getString("fcm_token", "");
                 }
 
                 @JavascriptInterface
@@ -994,6 +1175,24 @@ public class MainActivity extends BridgeActivity {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_POST_NOTIF);
             }
+        }
+    }
+
+    private void syncFcmTokenAsync() {
+        try {
+            FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+                if (!task.isSuccessful()) return;
+                String token = task.getResult();
+                if (token == null || token.trim().isEmpty()) return;
+                SharedPreferences sp = getSharedPreferences(AniTrackNotifWorker.PREFS_NAME, Context.MODE_PRIVATE);
+                sp.edit().putString("fcm_token", token.trim()).apply();
+                String sessTok = sp.getString("session_token", "");
+                if (!sessTok.isEmpty()) {
+                    AniTrackFirebaseService.registerTokenWithSupabaseAsync(token.trim(), sessTok);
+                }
+                notifyJs("window.__onAniTrackFcmToken && window.__onAniTrackFcmToken(" + JSONObject.quote(token.trim()) + ");");
+            });
+        } catch (Exception ignored) {
         }
     }
 
