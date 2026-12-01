@@ -2568,6 +2568,80 @@
         initPwaSupport();
     }
 
+    // ==================== 1C. LIVE DATA AUTO-SYNC (OTOMATIS SEGAR TANPA TUTUP/BUKA APLIKASI) ====================
+    let liveSyncInFlight = false;
+    let lastLiveSyncAt = Date.now();
+
+    function hasUnsavedDraftOnPage() {
+        const ae = document.activeElement;
+        if (ae && (['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName) || ae.isContentEditable)) {
+            return true;
+        }
+        if (document.querySelector('[role="dialog"]:not(.hidden), [id$="Modal"]:not(.hidden), #anitrackProofLightbox:not(.hidden), #anitrackNotifPopover:not(.hidden), #anitrackKpiDetailModal')) {
+            return true;
+        }
+        // Jangan timpa form yang sedang diisi siswa/guru
+        const draftIds = ['selfTaskTitle', 'selfTaskNotes', 'newMaterialTitle', 'newProjectTitle', 'newChecklistColInput'];
+        for (const id of draftIds) {
+            const el = document.getElementById(id);
+            if (el && String(el.value || '').trim().length > 0) return true;
+        }
+        // Jika ada kartu mobile Project Update yang sedang dibuka, jangan ganggu user saat sedang mengedit
+        const mobOpen = document.querySelector('#checklistMobileCards textarea');
+        if (mobOpen) return true;
+        return false;
+    }
+
+    async function triggerLiveDataSync(minGapMs = 15000) {
+        if (liveSyncInFlight) return;
+        if (typeof global.refreshAllData !== 'function') return;
+        if (document.visibilityState === 'hidden') return;
+        if (global.navigator && global.navigator.onLine === false) return;
+        const now = Date.now();
+        if (now - lastLiveSyncAt < minGapMs) return;
+        if (hasUnsavedDraftOnPage()) return;
+
+        liveSyncInFlight = true;
+        lastLiveSyncAt = now;
+        const sy = global.scrollY || 0;
+        try {
+            await global.refreshAllData({ silent: true });
+            global.requestAnimationFrame?.(() => {
+                if (Math.abs((global.scrollY || 0) - sy) > 20) {
+                    global.scrollTo(0, sy);
+                }
+            });
+        } catch { /* silent */ } finally {
+            liveSyncInFlight = false;
+            lastLiveSyncAt = Date.now();
+        }
+    }
+
+    function initLiveDataAutoSync() {
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                setTimeout(() => triggerLiveDataSync(4000), 250);
+            }
+        });
+        global.addEventListener('focus', () => {
+            setTimeout(() => triggerLiveDataSync(5000), 250);
+        });
+        global.addEventListener('online', () => {
+            setTimeout(() => triggerLiveDataSync(2000), 300);
+        });
+        // Auto-sync berkala tiap 20 detik selama aplikasi terbuka di layar & tidak sedang mengetik
+        setInterval(() => {
+            triggerLiveDataSync(18000);
+        }, 20000);
+    }
+
+    global.triggerLiveDataSync = triggerLiveDataSync;
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initLiveDataAutoSync);
+    } else {
+        initLiveDataAutoSync();
+    }
+
     // ==================== 2. IN-APP DRAW-OVER IMAGE ANNOTATOR ====================
     let annotatorCtxState = {
         baseImg: null,
@@ -4940,6 +5014,7 @@
             paintTabs();
             if (global.innerWidth < 1024) global.toggleMobileSidebar(false);
             global.scrollTo({ top: 0, behavior: 'smooth' });
+            triggerLiveDataSync(8000);
         };
 
         global.toggleMaterialForm = function (forceOpen) {
@@ -10809,12 +10884,13 @@
             });
         };
 
-        global.refreshAllData = async function () {
+        global.refreshAllData = async function (opts = {}) {
+            const silent = Boolean(opts && opts.silent);
             const icon = document.getElementById('refreshIcon');
-            icon?.classList.add('animate-spin');
+            if (!silent) icon?.classList.add('animate-spin');
             await Promise.all([loadGlobalAnnouncement(), refreshMetrics(), loadMaterials(), loadDailyTaskFeed(), loadProjectTracker(), extraRefresh()]);
             if (kpiDataCache.loaded || activeTab === 'kpi') await loadKpiDashboard();
-            setTimeout(() => icon?.classList.remove('animate-spin'), 400);
+            if (!silent) setTimeout(() => icon?.classList.remove('animate-spin'), 400);
         };
 
         function applyRoleRestrictionsUI() {
@@ -10947,6 +11023,7 @@
         toggleDarkMode,
         isPwaStandalone,
         promptPwaInstall,
+        triggerLiveDataSync,
         openImageAnnotatorModal,
         updateNotificationCenter,
         openLeaderboardModal,

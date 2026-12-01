@@ -1181,7 +1181,7 @@
         </nav>
     </div>
 
-    <script src="./anitrack-core.js?v=20261201a"></script>
+    <script src="./anitrack-core.js?v=20261201b"></script>
     <script>
             (function () {
                 const A = window.AniTrack;
@@ -1339,6 +1339,7 @@
                     paintTabs();
                     if (window.innerWidth < 1024) window.toggleMobileSidebar(false);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
+                    A.triggerLiveDataSync?.(8000);
                 };
 
                 window.handleMentorsAction = function () { window.switchTab('tasks'); };
@@ -2871,13 +2872,14 @@
                     loadStudentProjects();
                 };
 
-                window.refreshAllData = async function () {
+                window.refreshAllData = async function (opts = {}) {
+                    const silent = Boolean(opts && opts.silent);
                     const icon = document.getElementById('refreshIcon');
-                    icon?.classList.add('animate-spin');
+                    if (!silent) icon?.classList.add('animate-spin');
                     await checkDailyTaskGate();
                     await loadStudentMaterialProgress();
                     await Promise.all([A.loadGlobalAnnouncement(), refreshMetrics(), loadMaterials(), loadDailyTaskFeed(), loadStudentProjects()]);
-                    setTimeout(() => icon?.classList.remove('animate-spin'), 400);
+                    if (!silent) setTimeout(() => icon?.classList.remove('animate-spin'), 400);
                 };
 
                 // Boot Portal Siswa
