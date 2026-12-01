@@ -265,6 +265,83 @@
         global.location.replace('./index.html');
     }
 
+    function confirmLogout() {
+        const existing = document.getElementById('logoutConfirmModal');
+        if (existing) {
+            existing.querySelector('#logoutConfirmCancelBtn')?.focus();
+            return;
+        }
+        const prevOpener = document.activeElement;
+        const user = getUser();
+        const userName = user?.full_name || user?.username || '';
+        const userRole = user ? roleLabel(user) : '';
+
+        const overlay = document.createElement('div');
+        overlay.id = 'logoutConfirmModal';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-labelledby', 'logoutConfirmTitle');
+        overlay.className = 'fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4';
+
+        const close = (restoreFocus = true) => {
+            if (overlay._cleanup) overlay._cleanup();
+            overlay.remove();
+            if (restoreFocus && prevOpener && typeof prevOpener.focus === 'function' && document.contains(prevOpener)) {
+                try { prevOpener.focus(); } catch { /* ignore */ }
+            }
+        };
+
+        const onKeyDown = (ev) => {
+            if (ev.key === 'Escape') {
+                ev.preventDefault();
+                close(true);
+            }
+        };
+        document.addEventListener('keydown', onKeyDown);
+        overlay._cleanup = () => document.removeEventListener('keydown', onKeyDown);
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay) close(true);
+        });
+
+        overlay.innerHTML = `
+            <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden">
+                <div class="px-5 pt-6 pb-4 text-center">
+                    <div class="w-12 h-12 rounded-2xl bg-[#FFF1F5] text-[#F13B6E] flex items-center justify-center mx-auto mb-3.5">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                        </svg>
+                    </div>
+                    <h3 id="logoutConfirmTitle" class="text-base font-extrabold text-[#1E293B]">Keluar dari AniTrack?</h3>
+                    <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                        ${userName
+                            ? `Anda sedang masuk sebagai <span class="font-bold text-[#1E293B]">${esc(userName)}</span>${userRole ? ` (${esc(userRole)})` : ''}. `
+                            : ''}Apakah Anda yakin ingin keluar dari akun ini?
+                    </p>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5 px-5 pb-5 pt-1">
+                    <button id="logoutConfirmCancelBtn" type="button"
+                        class="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer">
+                        Batal
+                    </button>
+                    <button id="logoutConfirmOkBtn" type="button"
+                        class="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#F13B6E] hover:bg-[#DC2658] text-white text-xs font-bold shadow-sm transition cursor-pointer">
+                        Ya, Keluar
+                    </button>
+                </div>
+            </div>`;
+
+        overlay.querySelector('#logoutConfirmCancelBtn')?.addEventListener('click', () => close(true));
+        overlay.querySelector('#logoutConfirmOkBtn')?.addEventListener('click', () => {
+            close(false);
+            logout();
+        });
+
+        document.body.appendChild(overlay);
+        requestAnimationFrame(() => {
+            overlay.querySelector('#logoutConfirmCancelBtn')?.focus();
+        });
+    }
+
     async function syncFreshProfile(userId, onFresh) {
         if (!supabase || !userId) return null;
         // 1. Verifikasi sesi server asli (jika supabase-security-hardening.sql sudah aktif)
@@ -4272,7 +4349,7 @@
             else document.exitFullscreen?.().catch(() => {});
         };
 
-        global.logoutUser = logout;
+        global.logoutUser = confirmLogout;
 
         global.addEventListener('resize', () => {
             if (global.innerWidth >= 1024) {
@@ -10972,6 +11049,7 @@
         redirectToRole,
         requireRole,
         logout,
+        confirmLogout,
         syncFreshProfile,
         esc,
         initials,
