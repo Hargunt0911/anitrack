@@ -1181,7 +1181,7 @@
         </nav>
     </div>
 
-    <script src="./anitrack-core.js?v=20261201b"></script>
+    <script src="./anitrack-core.js?v=20261201c"></script>
     <script>
             (function () {
                 const A = window.AniTrack;
@@ -1191,7 +1191,18 @@
                 if (!currentUser) return;
 
                 const TAB_TITLES = { overview: 'Dashboard', materials: 'Materi Ajar', tasks: 'Daily Task', projects: 'Project Tracker', 'project-update': 'Project Update', profile: 'Akun Saya' };
+                const TAB_STORAGE_KEY = 'anitrack_active_tab_student';
                 let activeTab = 'tasks';
+                let hasExplicitTab = false;
+                try {
+                    const hashTab = (window.location?.hash || '').replace(/^#/, '').trim();
+                    const savedTab = sessionStorage.getItem(TAB_STORAGE_KEY) || '';
+                    const candidate = hashTab || savedTab;
+                    if (candidate && TAB_TITLES[candidate]) {
+                        activeTab = candidate;
+                        hasExplicitTab = true;
+                    }
+                } catch { /* ignore */ }
                 let hasFilledDailyTaskToday = false;
                 let globalSearchTerm = '';
                 let allMaterialsCache = [];
@@ -1291,11 +1302,11 @@
                 };
 
                 function paintTabs() {
-                    if (isLocked() && activeTab !== 'tasks') activeTab = 'tasks';
-                    document.getElementById('mobileTabLabel').textContent = TAB_TITLES[activeTab] || 'Dashboard';
+                    const effectiveTab = isLocked() ? 'tasks' : activeTab;
+                    document.getElementById('mobileTabLabel').textContent = TAB_TITLES[effectiveTab] || 'Dashboard';
 
                     document.querySelectorAll('.tab-link').forEach((btn) => {
-                        const isActive = btn.dataset.tab === activeTab;
+                        const isActive = btn.dataset.tab === effectiveTab;
                         btn.classList.toggle('bg-[#EAF4FF]', isActive);
                         btn.classList.toggle('text-[#0095FF]', isActive);
                         btn.classList.toggle('text-slate-400', !isActive);
@@ -1304,7 +1315,7 @@
                     });
 
                     document.querySelectorAll('.mob-link').forEach((btn) => {
-                        const isActive = btn.dataset.tab === activeTab;
+                        const isActive = btn.dataset.tab === effectiveTab;
                         const isLockedTab = isLocked() && btn.dataset.tab !== 'tasks';
                         btn.classList.toggle('text-[#0095FF]', isActive);
                         btn.classList.toggle('text-slate-400', !isActive && !isLockedTab);
@@ -1312,7 +1323,7 @@
                     });
 
                     document.querySelectorAll('[id^="tab-"]').forEach((sec) => sec.classList.add('hidden'));
-                    document.getElementById(`tab-${activeTab}`)?.classList.remove('hidden');
+                    document.getElementById(`tab-${effectiveTab}`)?.classList.remove('hidden');
                 }
 
                 window.switchTab = function (tab) {
@@ -1336,6 +1347,11 @@
                     }
                     if (tab !== 'materials' && currentPlayerMaterialId) closeMaterialPlayer(false);
                     activeTab = tab;
+                    hasExplicitTab = true;
+                    try {
+                        sessionStorage.setItem(TAB_STORAGE_KEY, tab);
+                        if (window.history?.replaceState) window.history.replaceState(null, '', `#${tab}`);
+                    } catch { /* ignore */ }
                     paintTabs();
                     if (window.innerWidth < 1024) window.toggleMobileSidebar(false);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1369,7 +1385,9 @@
                         .gte('updated_at', A.getStartOfTodayIso());
 
                     hasFilledDailyTaskToday = (count || 0) > 0;
-                    activeTab = !isLocked() ? (activeTab === 'tasks' ? 'overview' : activeTab) : 'tasks';
+                    if (!isLocked() && !hasExplicitTab && activeTab === 'tasks') {
+                        activeTab = 'overview';
+                    }
                     updateGateVisuals();
                     paintTabs();
                 }

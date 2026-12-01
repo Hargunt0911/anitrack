@@ -169,7 +169,12 @@
 
     function clearUser() {
         try { localStorage.removeItem('anitrack_user'); } catch { /* ignore */ }
-        try { sessionStorage.removeItem('anitrack_user'); } catch { /* ignore */ }
+        try {
+            sessionStorage.removeItem('anitrack_user');
+            sessionStorage.removeItem('anitrack_active_tab_superadmin');
+            sessionStorage.removeItem('anitrack_active_tab_mentor');
+            sessionStorage.removeItem('anitrack_active_tab_student');
+        } catch { /* ignore */ }
         clearSessionToken();
         syncNativeAndroidSession(null);
     }
@@ -4916,7 +4921,16 @@
         let currentUser = requireRole(expectedRole);
         if (!currentUser) return null;
 
+        const TAB_STORAGE_KEY = `anitrack_active_tab_${expectedRole}`;
         let activeTab = 'overview';
+        try {
+            const hashTab = (global.location?.hash || '').replace(/^#/, '').trim();
+            const savedTab = sessionStorage.getItem(TAB_STORAGE_KEY) || '';
+            const candidate = hashTab || savedTab;
+            if (candidate && document.getElementById(`tab-${candidate}`)) {
+                activeTab = candidate;
+            }
+        } catch { /* ignore */ }
         let globalSearchTerm = '';
         let allMaterialsCache = [];
         let materialsById = {};
@@ -5011,6 +5025,10 @@
                 closeMaterialPlayer(false);
             }
             activeTab = tab;
+            try {
+                sessionStorage.setItem(TAB_STORAGE_KEY, tab);
+                if (global.history?.replaceState) global.history.replaceState(null, '', `#${tab}`);
+            } catch { /* ignore */ }
             paintTabs();
             if (global.innerWidth < 1024) global.toggleMobileSidebar(false);
             global.scrollTo({ top: 0, behavior: 'smooth' });
