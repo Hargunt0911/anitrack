@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Buku Panduan Resmi — AniTrack SMKN 4 Malang</title>
+    <link rel="icon" type="image/png" href="./logo-anitrack.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #F3F6FB;
+            --card: #FFFFFF;
+            --ink: #0F172A;
+            --muted: #475569;
+            --soft: #64748B;
+            --border: #E2E8F0;
+            --brand: #0082E6;
+            --brand-bg: #EAF4FF;
+            --green: #15803D;
+            --green-bg: #E7F9EE;
+            --amber: #B45309;
+            --amber-bg: #FEF3C7;
+            --rose: #BE123C;
+            --rose-bg: #FFE4E6;
+        }
+        * { box-sizing: border-box; }
+        html { scroll-behavior: smooth; }
+        body {
+            margin: 0;
+            font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--ink);
+            line-height: 1.6;
+            font-size: 14.5px;
+        }
+        code {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.88em;
+            background: #F1F5F9;
+            color: #0F172A;
+            padding: 2px 6px;
+            border-radius: 6px;
+            border: 1px solid #E2E8F0;
+        }
+        a { color: var(--brand); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+
+        /* Sticky Top Toolbar */
+        .topbar {
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            background: rgba(255, 255, 255, 0.94);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border);
+        }
+        .topbar-inner {
+            max-width: 980px;
+            margin: 0 auto;
+            padding: 10px 16px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .brand-row { display: flex; align-items: center; gap: 10px; }
+        .brand-row img { width: 34px; height: 34px; object-fit: contain; }
+        .brand-title { font-weight: 800; font-size: 15px; color: var(--ink); line-height: 1.2; }
+        .brand-sub { font-size: 11px; color: var(--soft); }
+        .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border-radius: 10px;
+            font-size: 12.5px;
+            font-weight: 700;
+            border: 1px solid var(--border);
+            background: #FFFFFF;
+            color: var(--ink);
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .btn:hover { border-color: var(--brand); color: var(--brand); text-decoration: none; }
+        .btn-primary {
+            background: linear-gradient(135deg, #0095FF, #0077E6);
+            color: #FFFFFF;
+            border-color: transparent;
+            box-shadow: 0 6px 18px rgba(0, 149, 255, 0.28);
+        }
+        .btn-primary:hover { color: #FFFFFF; filter: brightness(1.04); }
+
+        /* Role Filter Tabs */
+        .filter-bar {
+            max-width: 980px;
+            margin: 14px auto 0;
+            padding: 0 16px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .pill {
+            padding: 7px 14px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: #FFFFFF;
+            color: var(--muted);
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .pill.active {
+            background: var(--brand);
+            border-color: var(--brand);
+            color: #FFFFFF;
+        }
+
+        /* Main Page Container */
+        .page {
+            max-width: 980px;
+            margin: 16px auto 56px;
+            padding: 0 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* Cover Card */
+        .cover {
+            background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 55%, #0082E6 100%);
+            color: #FFFFFF;
+            border-radius: 22px;
+            padding: 32px 28px;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 16px 38px rgba(15, 23, 42, 0.16);
+        }
+        .cover-grid {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 22px;
+        }
+        .cover-logo {
+            width: 82px;
+            height: 82px;
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            border-radius: 20px;
+            padding: 10px;
+            flex-shrink: 0;
+        }
+        .cover-logo img { width: 100%; height: 100%; object-fit: contain; }
+        .cover-badge {
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            background: rgba(255, 255, 255, 0.16);
+            padding: 4px 10px;
+            border-radius: 999px;
+            margin-bottom: 8px;
+        }
+        .cover h1 { margin: 0; font-size: 26px; font-weight: 800; line-height: 1.2; }
+        .cover p { margin: 8px 0 0; font-size: 13.5px; color: rgba(255, 255, 255, 0.9); max-width: 680px; }
+        .cover-links {
+            margin-top: 18px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 10px;
+        }
+        .cover-link-box {
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 14px;
+            padding: 10px 14px;
+            font-size: 12px;
+        }
+        .cover-link-box strong { display: block; font-size: 11px; text-transform: uppercase; opacity: 0.82; margin-bottom: 2px; }
+        .cover-link-box a { color: #FFFFFF; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; word-break: break-all; }
+
+        /* Chapter Card */
+        .chapter {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 24px 26px;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+        }
+        .chapter.hidden-role { display: none; }
+        .chap-head {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding-bottom: 12px;
+            margin-bottom: 16px;
+            border-bottom: 2px solid #F1F5F9;
+        }
+        .chap-num {
+            width: 34px;
+            height: 34px;
+            border-radius: 11px;
+            background: var(--brand-bg);
+            color: var(--brand);
+            font-weight: 800;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .chap-head h2 { margin: 0; font-size: 19px; font-weight: 800; color: var(--ink); }
+        .chap-head span { display: block; font-size: 12px; color: var(--soft); margin-top: 1px; }
+        h3 { margin: 18px 0 8px; font-size: 15px; font-weight: 800; color: #1E293B; }
+        p { margin: 0 0 10px; color: var(--muted); }
+        ul, ol { margin: 0 0 12px; padding-left: 20px; color: var(--muted); }
+        li { margin-bottom: 5px; }
+        li strong { color: var(--ink); }
+
+        /* Tables */
+        .table-wrap { overflow-x: auto; margin: 10px 0 14px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { border: 1px solid var(--border); padding: 9px 11px; text-align: left; vertical-align: top; }
+        th { background: #F8FAFC; font-weight: 800; color: var(--ink); font-size: 12px; }
+        td { color: var(--muted); }
+
+        /* Callout Boxes */
+        .callout {
+            border-radius: 14px;
+            padding: 12px 15px;
+            margin: 12px 0;
+            font-size: 13px;
+            border: 1px solid;
+        }
+        .callout-info { background: var(--brand-bg); border-color: #BAE6FD; color: #0C4A6E; }
+        .callout-ok { background: var(--green-bg); border-color: #BBF7D0; color: #14532D; }
+        .callout-warn { background: var(--amber-bg); border-color: #FDE68A; color: #78350F; }
+        .callout-danger { background: var(--rose-bg); border-color: #FECDD3; color: #881337; }
+        .callout strong { color: inherit; }
+
+        /* Status Badges */
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 800;
+            border: 1px solid transparent;
+        }
+        .b-none { background: #F1F5F9; color: #475569; border-color: #CBD5E1; }
+        .b-wip { background: #FEF3C7; color: #B45309; border-color: #FDE68A; }
+        .b-rev { background: #FFE4E6; color: #BE123C; border-color: #FECDD3; }
+        .b-done { background: #DCFCE7; color: #15803D; border-color: #BBF7D0; }
+
+        .toc-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 8px;
+        }
+        .toc-item {
+            display: block;
+            padding: 9px 12px;
+            border-radius: 12px;
+            background: #F8FAFC;
+            border: 1px solid var(--border);
+            font-size: 12.5px;
+            font-weight: 700;
+            color: var(--ink);
+        }
+        .toc-item:hover { border-color: var(--brand); background: var(--brand-bg); color: var(--brand); text-decoration: none; }
+
+        .footer-note {
+            text-align: center;
+            font-size: 12px;
+            color: var(--soft);
+            padding: 12px 0 24px;
+        }
+
+        /* Print / Save as PDF A4 Styling */
+        @page { size: A4; margin: 14mm 13mm; }
+        @media print {
+            body { background: #FFFFFF; font-size: 10.5pt; line-height: 1.48; }
+            .topbar, .filter-bar, .no-print { display: none !important; }
+            .page { max-width: 100%; margin: 0; padding: 0; gap: 14px; }
+            .chapter {
+                box-shadow: none;
+                border: 1px solid #CBD5E1;
+                border-radius: 12px;
+                padding: 16px 18px;
+                page-break-inside: auto;
+                break-inside: auto;
+            }
+            .chapter.hidden-role { display: block !important; }
+            .chapter.page-break { page-break-before: always; break-before: page; }
+            .callout, table, tr { page-break-inside: avoid; break-inside: avoid; }
+            .cover {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                box-shadow: none;
+                padding: 22px 24px;
+            }
+            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        }
+    </style>
+</head>
+
+<body>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <div class="brand-row">
+                <img src="./logo-anitrack.png" alt="Logo AniTrack" />
+                <div>
+                    <div class="brand-title">Buku Panduan Resmi AniTrack</div>
+                    <div class="brand-sub">Jurusan Animasi — SMKN 4 Malang</div>
+                </div>
+            </div>
+            <div class="actions">
+                <a class="btn" href="./index.html">← Kembali ke Login</a>
+                <button type="button" class="btn btn-primary" onclick="window.print()">🖨️ Cetak / Simpan PDF</button>
+            </div>
+        </div>
+    </header>
+
+    <div class="filter-bar no-print" role="tablist" aria-label="Filter panduan berdasarkan peran">
+        <button type="button" class="pill active" onclick="filterRole('all', this)">📘 Semua Bab (Lengkap)</button>
+        <button type="button" class="pill" onclick="filterRole('siswa', this)">🎓 Khusus Siswa</button>
+        <button type="button" class="pill" onclick="filterRole('guru', this)">👨‍🏫 Khusus Guru &amp; PJ</button>
+        <button type="button" class="pill" onclick="filterRole('admin', this)">🛡️ Khusus Admin &amp; Operator</button>
+        <button type="button" class="pill" onclick="filterRole('ortu', this)">👨‍👩‍👧 Khusus Orang Tua</button>
+    </div>
+
+    <main class="page">
+        <!-- COVER -->
+        <section class="cover">
+            <div class="cover-grid">
+                <div class="cover-logo">
+                    <img src="./logo-anitrack.png" alt="AniTrack" />
+                </div>
+                <div style="flex:1;min-width:240px;">
+                    <div class="cover-badge">Buku Panduan Pengguna • Edisi Launching</div>
+                    <h1>ANITRACK — SMKN 4 MALANG</h1>
+                    <p>Panduan lengkap penggunaan Sistem Monitoring Daily Task, Materi Ajar, Project Tracker, Project Update per Tahapan, KPI Siswa, Rapor PDF, Notifikasi Push HP (FCM), dan WhatsApp Bot Jurusan Animasi.</p>
+                </div>
+            </div>
+            <div class="cover-links">
+                <div class="cover-link-box">
+                    <strong>🌐 Portal Web &amp; iPhone (Safari PWA)</strong>
+                    <a href="https://anitrack.republikanimasi.my.id" target="_blank" rel="noopener">https://anitrack.republikanimasi.my.id</a>
+                </div>
+                <div class="cover-link-box">
+                    <strong>📱 Unduh APK Android Resmi</strong>
+                    <a href="https://github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk" target="_blank" rel="noopener">github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk</a>
+                </div>
+            </div>
+        </section>
+
+        <!-- DAFTAR ISI -->
+        <section class="chapter no-print" data-roles="all">
+            <div class="chap-head">
+                <div class="chap-num">📑</div>
+                <div>
+                    <h2>Daftar Isi Cepat</h2>
+                    <span>Klik bab untuk langsung lompat, atau gunakan tombol filter peran di atas</span>
+                </div>
+            </div>
+            <div class="toc-grid">
+                <a class="toc-item" href="#bab-1">Bab 1 — Peran &amp; Instalasi Aplikasi</a>
+                <a class="toc-item" href="#bab-2">Bab 2 — Panduan Lengkap Siswa</a>
+                <a class="toc-item" href="#bab-3">Bab 3 — Panduan Guru &amp; PJ Subkon</a>
+                <a class="toc-item" href="#bab-4">Bab 4 — Panduan Superadmin &amp; Admin</a>
+                <a class="toc-item" href="#bab-5">Bab 5 — Panduan Orang Tua (WA Bot)</a>
+                <a class="toc-item" href="#bab-6">Bab 6 — Operasional WA Bot PC Kantor</a>
+                <a class="toc-item" href="#bab-7">Bab 7 — Tanya Jawab &amp; Solusi (FAQ)</a>
+            </div>
+        </section>
+
+        <!-- BAB 1 -->
+        <section id="bab-1" class="chapter" data-roles="all,siswa,guru,admin">
+            <div class="chap-head">
+                <div class="chap-num">1</div>
+                <div>
+                    <h2>Pengenalan Peran, Instalasi Aplikasi &amp; Login</h2>
+                    <span>Panduan awal untuk Android, iPhone, dan Laptop/PC</span>
+                </div>
+            </div>
+
+            <h3>1.1. Pembagian Peran di AniTrack</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width:170px;">Peran</th>
+                            <th>Hak Akses &amp; Tugas Utama</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Siswa</strong></td>
+                            <td>Isi Daily Task harian, pelajari Materi Ajar, kumpulkan tugas Project Tracker via Google Drive, pantau Project Update &amp; revisi, cetak Rapor PDF &amp; Sertifikat mandiri.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Guru Pembimbing / PJ Sub-Konsentrasi</strong></td>
+                            <td>Monitoring siswa bimbingan (dan kelas binaan jika Wali Kelas), kelola Materi, review Project Tracker (+ coretan gambar), edit Project Update khusus Sub-Konsentrasi yang diampu, lihat KPI siswa, cetak Rapor PDF.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Admin Operasional</strong></td>
+                            <td>Pantau seluruh siswa lintas kelas, atur bobot KPI Siswa, Plotting Pembimbing, Backup Excel (`.xlsx`), Pengingat Pagi WA, &amp; Balas Otomatis WA.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Superadmin</strong></td>
+                            <td>Akses penuh seluruh sistem termasuk Manajemen Akun (tambah/edit/hapus akun, reset password, atur Admin Operasional), URL Google Apps Script Drive, dan edit Project Update semua sub-konsentrasi.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Orang Tua / Wali</strong></td>
+                            <td>Cek progres anak langsung via WhatsApp Bot (<code>cek &lt;nama anak&gt;</code>) tanpa perlu instal aplikasi atau login.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>1.2. Instalasi di HP Android (APK Resmi — Direkomendasikan)</h3>
+            <ol>
+                <li>Unduh APK melalui link resmi: <code>github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk</code>.</li>
+                <li>Ketuk file <code>AniTrack-Android.apk</code>. Jika Android meminta izin <em>"Instal aplikasi tidak dikenal"</em>, pilih <strong>Setelan → Izinkan dari sumber ini → Instal</strong>.</li>
+                <li>Buka <strong>AniTrack</strong> dan wajib pilih <strong>Izinkan (Allow)</strong> saat diminta izin <strong>Notifikasi</strong> agar pengingat deadline &amp; revisi masuk walau aplikasi ditutup.</li>
+                <li><strong>Login cukup 1x saja</strong> (tersimpan otomatis).</li>
+            </ol>
+            <div class="callout callout-ok">
+                <strong>🔄 Pembaruan Otomatis Tanpa Instal Ulang:</strong> Setiap pembaruan fitur &amp; tampilan web otomatis termuat di HP secara senyap (<em>Silent Auto-Refresh</em>). Jika suatu saat ada pembaruan mesin Android, kartu biru <strong>⬆️ Pembaruan AniTrack Tersedia</strong> muncul di bawah layar — cukup ketuk <strong>Perbarui</strong> tanpa uninstall &amp; tanpa login ulang.
+            </div>
+
+            <h3>1.3. Instalasi di iPhone / iPad (PWA Resmi Safari) &amp; Laptop/PC</h3>
+            <ul>
+                <li><strong>iPhone/iPad:</strong> Buka <strong>Safari</strong> → kunjungi <code>https://anitrack.republikanimasi.my.id</code> → ketuk ikon <strong>Share</strong> (kotak panah ke atas) → pilih <strong>Tambahkan ke Layar Utama (Add to Home Screen)</strong> → <strong>Tambah</strong>.</li>
+                <li><strong>Laptop / PC:</strong> Langsung buka <code>https://anitrack.republikanimasi.my.id</code> di Chrome/Edge.</li>
+                <li><strong>Akun Saya &amp; Mode Gelap:</strong> Klik foto profil di kanan atas untuk mengganti foto profil, username, password, nomor WA, atau klik ikon <strong>🌙 / ☀️</strong> untuk ganti Mode Gelap/Terang.</li>
+            </ul>
+        </section>
+
+        <!-- BAB 2 -->
+        <section id="bab-2" class="chapter page-break" data-roles="all,siswa">
+            <div class="chap-head">
+                <div class="chap-num">2</div>
+                <div>
+                    <h2>Panduan Lengkap Siswa</h2>
+                    <span>Alur kerja harian, pengumpulan tugas Google Drive, Project Update &amp; notifikasi HP</span>
+                </div>
+            </div>
+
+            <h3>2.1. Wajib Harian: Mengisi Daily Task</h3>
+            <p>Setiap hari saat pertama membuka AniTrack, siswa mengisi 1 entri <strong>Daily Task</strong> (jurnal singkat pekerjaan hari itu) agar seluruh menu terbuka penuh. Konsistensi mengisi Daily Task ikut menyumbang skor pada <strong>KPI Siswa</strong>.</p>
+
+            <h3>2.2. Belajar Materi Ajar</h3>
+            <p>Buka tab <strong>Materi Ajar</strong> untuk membaca modul PDF, menonton video tutorial YouTube, atau mengakses aset Drive sesuai Sub-Konsentrasi. Setelah selesai, klik <strong>Tandai Selesai</strong> agar progres materi tercatat di KPI.</p>
+
+            <h3>2.3. Pengumpulan Tugas di Project Tracker</h3>
+            <ol>
+                <li><strong>Tempel Link Folder Google Drive Project (1x Saja):</strong> Buat 1 folder proyek di Google Drive → klik <strong>Bagikan (Share)</strong> → ubah akses menjadi <strong>Siapa saja yang memiliki link (Pelihat / Viewer)</strong> → salin link → tempel di kolom Link Folder Drive pada tab <strong>Project Tracker</strong> → <strong>Simpan</strong>.</li>
+                <li><strong>Unggah Karya Sesuai Format Penamaan:</strong> Cek daftar file wajib &amp; contoh nama file pada kartu tugas (bisa disalin 1 klik), unggah file ke folder Drive Anda.</li>
+                <li><strong>Klik "Laporkan Tugas Selesai":</strong> Status berubah ke <strong>Menunggu Review</strong> dan guru pembimbing langsung menerima notifikasi push di HP-nya.</li>
+                <li><strong>Jika Diminta Revisi:</strong> Baca catatan revisi dan klik gambar coretan anotasi guru (jika ada) untuk memperbesar, perbaiki karya, unggah ulang ke Drive, lalu klik <strong>Laporkan Tugas Selesai</strong> kembali.</li>
+            </ol>
+            <div class="callout callout-warn">
+                <strong>🌟 Kejar Lencana Emas!</strong> Siswa yang menuntaskan tugas <strong>minimal 1 hari sebelum deadline (H-1 atau lebih awal)</strong> otomatis memperoleh <strong>🌟 Lencana Emas</strong> yang tercatat di Rapor PDF &amp; nilai sempurna Ketepatan Deadline KPI!
+            </div>
+
+            <h3>2.4. Memantau Project Update per Tahapan</h3>
+            <p>Tab <strong>Project Update</strong> menampilkan status detail tiap tahapan produksi yang dikelompokkan per Tugas Project:</p>
+            <p>
+                <span class="badge b-none">None</span> Belum mulai &nbsp;
+                <span class="badge b-wip">WIP</span> Sedang dikerjakan &nbsp;
+                <span class="badge b-rev">Revisi</span> Perlu perbaikan (baca catatan merah di bawah tahapan) &nbsp;
+                <span class="badge b-done">Done</span> Selesai / Di-ACC PJ
+            </p>
+
+            <h3>2.5. Jadwal Notifikasi Push HP Otomatis (Firebase FCM)</h3>
+            <p>Selama APK Android terpasang dan izin notifikasi aktif, HP siswa tetap menerima pengingat <strong>walau aplikasi ditutup total &amp; layar terkunci</strong>:</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Status Tugas</th>
+                            <th>Frekuensi &amp; Jam (WIB)</th>
+                            <th>Keterangan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Pengumuman / Revisi / ACC</strong></td>
+                            <td>Instan (&lt; 2 detik)</td>
+                            <td>Langsung masuk saat guru/admin menyimpan perubahan.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>H-2 &amp; H-1 Deadline</strong></td>
+                            <td>1x sehari (<code>06:30</code>)</td>
+                            <td>Pengingat persiapan &amp; peluang Lencana Emas.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Hari-H &amp; Telat 1–7 Hari</strong></td>
+                            <td>2x sehari (<code>06:30</code> &amp; <code>15:00</code>)</td>
+                            <td>Dorongan segera menuntaskan sebelum lewat 1 minggu.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>Telat &gt; 7 Hari (&gt; 1 Minggu)</strong></td>
+                            <td><strong>4x sehari</strong> (<code>06:30</code>, <code>11:30</code>, <code>15:00</code>, <code>19:30</code>)</td>
+                            <td>Pengingat ketat personal (7 variasi berbeda/minggu). <strong>Berhenti otomatis seketika</strong> begitu siswa menyetor tugas!</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- BAB 3 -->
+        <section id="bab-3" class="chapter page-break" data-roles="all,guru">
+            <div class="chap-head">
+                <div class="chap-num">3</div>
+                <div>
+                    <h2>Panduan Guru Pembimbing &amp; PJ Sub-Konsentrasi</h2>
+                    <span>Review tugas, coretan revisi, Project Update 1-ketuk, KPI Siswa &amp; Rapor PDF</span>
+                </div>
+            </div>
+
+            <h3>3.1. Dashboard, Materi &amp; Monitoring Daily Task</h3>
+            <ul>
+                <li>Gunakan tombol pengalih cakupan jika merangkap <strong>Wali Kelas</strong> (<em>Siswa Bimbingan</em> ↔ <em>Kelas Binaan</em>).</li>
+                <li>Di tab <strong>Materi Ajar</strong>, klik <strong>+ Tambah Materi</strong> untuk mengunggah link PDF, Video YouTube, atau Aset Drive sesuai pipeline &amp; sub-konsentrasi.</li>
+                <li>Di tab <strong>Daily Task</strong>, pantau siapa yang sudah/belum setor jurnal harian dan berikan catatan singkat.</li>
+            </ul>
+
+            <h3>3.2. Project Tracker &amp; Anotasi Coretan Revisi</h3>
+            <ul>
+                <li><strong>Tambah Tugas:</strong> Klik <strong>+ Tambah Tugas Project</strong> atau gunakan <strong>Download Template (.xlsx) → Import Excel</strong> untuk input massal.</li>
+                <li><strong>Review Setoran:</strong> Buka tugas berstatus <em>Menunggu Review</em> → klik <strong>Buka Folder Drive Siswa</strong> → pilih status <strong>Selesai (ACC)</strong> atau <strong>Revisi</strong> + catatan → <strong>Simpan</strong>.</li>
+                <li><strong>Coret Gambar Bukti:</strong> Jika siswa melampirkan bukti gambar, klik tombol <strong>Anotasi / Coret</strong> untuk menandai bagian yang perlu direvisi langsung di atas gambar.</li>
+                <li>Setiap penyimpanan status <strong>ACC / Revisi</strong> otomatis mengirim <strong>push notifikasi instan ke HP siswa</strong>.</li>
+            </ul>
+
+            <h3>3.3. Project Update (Khusus PJ Sub-Konsentrasi)</h3>
+            <ul>
+                <li>Pilih <strong>Sub-Konsentrasi</strong> dan <strong>Tugas Project</strong> aktif di bagian atas tab <strong>Project Update</strong>.</li>
+                <li><strong>Atur Tahapan per Tugas:</strong> Setiap Tugas Project dapat memiliki daftar kolom tahapan sendiri (klik <strong>Atur Tahapan</strong>).</li>
+                <li><strong>Edit Cepat di HP (Mode Kartu 1-Ketuk) &amp; PC (Mode Tabel):</strong> Ubah status <code>None / WIP / Revisi / Done</code>. Saat memilih <strong>Revisi</strong>, kolom <em>Catatan Revisi Khusus Tahapan</em> otomatis muncul agar detail perbaikan langsung terbaca di HP siswa, Rapor PDF, &amp; WA Bot.</li>
+                <li><strong>Keamanan Hak Edit:</strong> Tiap PJ hanya bisa mengubah siswa pada Sub-Konsentrasi yang diampunya; Sub-Konsentrasi lain otomatis berstatus <em>Hanya Baca</em>.</li>
+            </ul>
+
+            <h3>3.4. KPI Siswa, Export Excel &amp; Cetak Rapor PDF</h3>
+            <ul>
+                <li>Buka tab <strong>KPI Siswa</strong> untuk memantau skor otomatis <code>0–100</code> dan predikat (<code>A / B / C / D</code>) berdasarkan 5 indikator: <strong>Ketuntasan Project, Ketepatan Deadline, Disiplin Daily Task, Minim Revisi, &amp; Progres Materi</strong>.</li>
+                <li>Klik kartu <strong>Perlu Pembinaan (&lt; KKM)</strong> untuk langsung memfokuskan daftar siswa yang butuh pendampingan.</li>
+                <li>Klik <strong>Detail</strong> pada siswa untuk melihat rincian bar progres 5 indikator, atau klik <strong>📥 Export Excel</strong> &amp; <strong>🖨️ Cetak PDF</strong> untuk mencetak Rapor Jurnal + KPI (satuan maupun massal per kelas) lengkap dengan kolom tanda tangan Orang Tua &amp; Guru Pembimbing.</li>
+            </ul>
+        </section>
+
+        <!-- BAB 4 -->
+        <section id="bab-4" class="chapter page-break" data-roles="all,admin">
+            <div class="chap-head">
+                <div class="chap-num">4</div>
+                <div>
+                    <h2>Panduan Superadmin &amp; Admin Operasional</h2>
+                    <span>Manajemen akun, plotting, bobot KPI, pengumuman broadcast, backup &amp; WA</span>
+                </div>
+            </div>
+
+            <h3>4.1. Manajemen Akun &amp; Plotting (Tab <code>Plotting</code>)</h3>
+            <ul>
+                <li><strong>Kelola Akun (Khusus Superadmin):</strong> Tambah/edit/hapus akun, reset password siswa/guru (otomatis Bcrypt), dan tetapkan guru yang menjadi <strong>Admin Operasional</strong>.</li>
+                <li><strong>Plotting Massal via Excel:</strong> Klik <strong>📥 Download Format (.xlsx)</strong> → atur Sub-Konsentrasi &amp; Pembimbing di Excel → unggah kembali lewat <strong>Import Excel</strong>.</li>
+                <li><strong>Tetapkan PJ Sub-Konsentrasi &amp; Wali Kelas:</strong> Atur langsung di panel Plotting agar hak edit Project Update &amp; cakupan kelas binaan otomatis berlaku.</li>
+            </ul>
+
+            <h3>4.2. Mengatur Bobot &amp; Target KPI Siswa (Tab <code>KPI Siswa</code>)</h3>
+            <ol>
+                <li>Klik tombol <strong>⚙️ Atur Bobot &amp; Target</strong> di tab <strong>KPI Siswa</strong>.</li>
+                <li>Ubah bobot 5 indikator (default: <code>Project 35%</code>, <code>Deadline 25%</code>, <code>Daily Task 15%</code>, <code>Minim Revisi 15%</code>, <code>Materi 10%</code> — pastikan indikator <strong>Total Bobot: 100%</strong> hijau).</li>
+                <li>Sesuaikan <strong>Target Minimal (KKM)</strong> (default <code>75</code>), <strong>Target Hari Daily Task</strong> (<code>10 hari</code>), <strong>Periode Hitung</strong> (<code>30 hari terakhir</code>), dan <strong>Penalti per Revisi</strong> (<code>15 poin</code>), lalu klik <strong>✓ Simpan Pengaturan KPI</strong>.</li>
+            </ol>
+
+            <h3>4.3. Pengumuman Global, Backup Excel &amp; Pengaturan WA</h3>
+            <ul>
+                <li><strong>📢 Pengumuman Global:</strong> Klik tombol <strong>Pengumuman</strong> di header atas → ketik pesan → simpan. Otomatis muncul sebagai banner portal <strong>dan</strong> terkirim sebagai push notifikasi instan ke seluruh HP Android terdaftar.</li>
+                <li><strong>Drive &amp; Backup Excel:</strong> Klik <strong>Export Full Backup (.xlsx)</strong> untuk mengunduh 1 file Excel berisi 7 sheet lengkap (<em>Ringkasan, KPI Siswa, Daily Task, Project Tracker, Project Update, Materi, Siswa &amp; Mentor</em>).</li>
+                <li><strong>Pengingat Pagi WA &amp; Balas Otomatis WA:</strong> Atur jam kirim pagi (default <code>07:00 WIB</code>), aktifkan mode <strong>Khusus Siswa Terlambat</strong> (hemat &amp; anti-spam), sunting template pesan, dan uji coba di kotak <strong>Simulasi Live</strong>.</li>
+            </ul>
+        </section>
+
+        <!-- BAB 5 -->
+        <section id="bab-5" class="chapter" data-roles="all,ortu">
+            <div class="chap-head">
+                <div class="chap-num">5</div>
+                <div>
+                    <h2>Panduan Orang Tua / Wali (Cek Progres via WhatsApp)</h2>
+                    <span>Memantau perkembangan tugas anak kapan saja langsung dari WhatsApp tanpa login</span>
+                </div>
+            </div>
+            <p>Orang Tua/Wali cukup mengirim pesan WhatsApp ke <strong>Nomor Resmi WA Bot AniTrack Jurusan Animasi SMKN 4 Malang</strong> dengan perintah berikut:</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width:210px;">Ketik di WhatsApp</th>
+                            <th>Hasil Balasan Otomatis</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><code>cek &lt;nama anak&gt;</code><br /><span style="font-size:11px;">Contoh: <code>cek zahira</code></span></td>
+                            <td>Menampilkan laporan lengkap anak: status tugas Project Tracker, daftar tugas mendekati/lewat deadline, serta progres <strong>Project Update per tahapan</strong> &amp; catatan revisi guru.</td>
+                        </tr>
+                        <tr>
+                            <td><code>tugas</code> atau <code>deadline</code></td>
+                            <td>Menampilkan daftar tugas &amp; batas waktu pengumpulan terdekat.</td>
+                        </tr>
+                        <tr>
+                            <td><code>assalamualaikum</code> / <code>halo</code> / <code>menu</code></td>
+                            <td>Balasan salam otomatis disertai panduan singkat cara mengecek progres anak.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="callout callout-info">
+                <strong>💡 Tips untuk Orang Tua:</strong> Jika nama depan anak cukup umum (lebih dari 1 siswa), ketik 2 kata nama anak (misal <code>cek ahmad fauzi</code>) agar bot langsung menampilkan data anak yang tepat.
+            </div>
+        </section>
+
+        <!-- BAB 6 -->
+        <section id="bab-6" class="chapter" data-roles="all,admin">
+            <div class="chap-head">
+                <div class="chap-num">6</div>
+                <div>
+                    <h2>Panduan Operasional WA Bot PC Kantor (Operator Lab)</h2>
+                    <span>Menjalankan WhatsApp Bot lokal tanpa biaya langganan di folder <code>wa-bot/</code></span>
+                </div>
+            </div>
+            <ol>
+                <li><strong>Jalankan Bot:</strong> Klik ganda <code>wa-bot\jalankan-wa-bot.bat</code> (tampil terminal) atau <code>wa-bot\jalankan-senyap.vbs</code> (berjalan senyap tanpa jendela).</li>
+                <li><strong>Autostart Windows (Opsional):</strong> Jalankan 1x <code>wa-bot\pasang-autostart-windows.bat</code> agar bot otomatis menyala setiap PC kantor dihidupkan.</li>
+                <li><strong>Scan QR WhatsApp (1x Awal):</strong> Buka browser PC → kunjungi <code>http://127.0.0.1:3001</code> → pindai QR dari menu <em>Perangkat Tertaut</em> di HP WhatsApp Bot.</li>
+                <li><strong>Hentikan Bot:</strong> Klik ganda <code>wa-bot\hentikan-wa-bot.bat</code>.</li>
+            </ol>
+            <div class="callout callout-warn">
+                <strong>🛡️ Aturan Anti-Ban WhatsApp:</strong> Gunakan kartu SIM yang sudah melalui masa <em>warm-up</em> 5–7 hari. Bot sudah memiliki pengaman bawaan (simulasi mengetik 2–4 dtk, jeda acak 25–45 dtk, cooldown 3 menit tiap 10 pesan, dan default hanya mengirim WA pagi ke siswa yang <strong>terlambat</strong>).
+            </div>
+        </section>
+
+        <!-- BAB 7 -->
+        <section id="bab-7" class="chapter" data-roles="all,siswa,guru,admin,ortu">
+            <div class="chap-head">
+                <div class="chap-num">7</div>
+                <div>
+                    <h2>Tanya Jawab &amp; Solusi Cepat (FAQ)</h2>
+                    <span>Penanganan kendala yang paling sering ditemui di lapangan</span>
+                </div>
+            </div>
+            <ul>
+                <li><strong>Lupa Password / Username?</strong> Hubungi Superadmin Jurusan untuk reset password langsung di tab <em>Plotting → Kelola Akun</em>.</li>
+                <li><strong>Link Google Drive Siswa Tidak Bisa Dibuka Guru?</strong> Minta siswa buka folder Drive → <em>Bagikan (Share)</em> → ubah ke <strong>Siapa saja yang memiliki link (Pelihat / Viewer)</strong>.</li>
+                <li><strong>Notifikasi HP Android Belum Muncul?</strong> Pastikan sudah memakai APK Android terbaru, izin <strong>Notifikasi</strong> aktif di setelan HP, lalu buka menu <em>Akun Saya → 🔔 Tes Notifikasi HP</em>.</li>
+                <li><strong>Apakah Harus Instal Ulang APK Jika Ada Fitur Baru?</strong> <strong>Tidak.</strong> Update fitur web otomatis tampil lewat <em>Silent Auto-Refresh</em>; jika ada update mesin Android, cukup 1 ketuk tombol <strong>Perbarui</strong> di dalam aplikasi (tanpa uninstall &amp; tetap login).</li>
+                <li><strong>Kenapa Skor KPI Masih 0 di Awal Semester?</strong> Indikator yang belum memiliki tugas/materi ditandai <code>—</code> agar tidak menggelembungkan skor; nilai otomatis terisi begitu siswa mulai setor Daily Task, Materi, dan Tugas Project.</li>
+            </ul>
+        </section>
+
+        <div class="footer-note">
+            Buku Panduan Resmi AniTrack • Jurusan Animasi SMKN 4 Malang • Cetak halaman ini sebagai PDF melalui tombol <strong>🖨️ Cetak / Simpan PDF</strong>
+        </div>
+    </main>
+
+    <script>
+        function filterRole(role, btn) {
+            document.querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+            document.querySelectorAll('.chapter[data-roles]').forEach((sec) => {
+                const roles = (sec.getAttribute('data-roles') || '').split(',');
+                const show = role === 'all' || roles.includes(role);
+                sec.classList.toggle('hidden-role', !show);
+            });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+    </script>
+</body>
+
+</html>
