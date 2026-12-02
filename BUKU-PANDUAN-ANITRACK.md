@@ -6,7 +6,8 @@
 
 ## 🌐 Tautan Resmi AniTrack
 - **Portal Web & iPhone (PWA)**: https://anitrack.republikanimasi.my.id
-- **Aplikasi Android Resmi (`.apk`)**: https://github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk
+- **Aplikasi Android Resmi — Google Drive (Utama)**: https://drive.google.com/file/d/1DH8TkrS8kEx1S2Fr4P-ztARc_dSyn2ic/view?usp=sharing
+- **Aplikasi Android Resmi — GitHub (Alternatif)**: https://github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk
 - **Versi Cetak / PDF Interaktif**: https://anitrack.republikanimasi.my.id/panduan.html *(buka lalu klik tombol **Cetak / Simpan PDF**)*
 
 ---

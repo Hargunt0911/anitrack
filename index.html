@@ -116,10 +116,15 @@
                     class="hidden text-xs font-medium text-[#E11D48] bg-[#FFF1F5] border border-[#FECDD6] rounded-xl px-3.5 py-2.5 text-center">
                 </div>
 
-                <div class="pt-2.5 border-t border-[#F1F5F9] text-center space-y-2.5">
-                    <div data-pwa-install-wrap class="pt-0.5">
+                <div class="pt-2.5 border-t border-[#F1F5F9] text-center space-y-2">
+                    <div data-pwa-install-wrap class="pt-0.5 space-y-2">
+                        <a href="https://drive.google.com/file/d/1DH8TkrS8kEx1S2Fr4P-ztARc_dSyn2ic/view?usp=sharing" target="_blank" rel="noopener noreferrer"
+                            class="w-full py-2.5 px-3.5 rounded-xl bg-[#E7F9EE] hover:bg-[#DCFCE7] border border-[#86EFAC] text-[#15803D] text-xs font-bold inline-flex items-center justify-center gap-2 transition">
+                            <span>🤖</span>
+                            <span>Download APK Android (Google Drive)</span>
+                        </a>
                         <button type="button" onclick="promptPwaInstall()"
-                            class="w-full py-2.5 px-3.5 rounded-xl bg-[#F4F8FF] hover:bg-[#EAF4FF] border border-[#DCEBFF] text-[#0082E6] text-xs font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer">
+                            class="w-full py-2 px-3.5 rounded-xl bg-[#F4F8FF] hover:bg-[#EAF4FF] border border-[#DCEBFF] text-[#0082E6] text-xs font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer">
                             <span>📲</span>
                             <span data-pwa-install-label>Pasang Aplikasi di HP (Android / iPhone)</span>
                         </button>
@@ -140,7 +145,7 @@
         </div>
     </section>
 
-    <script src="./anitrack-core.js?v=20261202d"></script>
+    <script src="./anitrack-core.js?v=20261202e"></script>
     <script>
         (function () {
             const { supabase, getUser, setUser, setSessionToken, redirectToRole, loadAdminRoleIds } = window.AniTrack;

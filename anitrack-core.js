@@ -2444,11 +2444,18 @@
 
         const apkDownloadBox = !isIos
             ? `
-                <a href="https://github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk" target="_blank" rel="noopener"
-                    class="w-full py-2.5 px-4 rounded-xl bg-[#E7F9EE] hover:bg-[#DCFCE7] border border-[#86EFAC] text-[#15803D] text-sm font-bold inline-flex items-center justify-center gap-2 transition">
-                    <span>🤖</span>
-                    <span>Download File APK Android (.apk)</span>
-                </a>
+                <div class="space-y-2">
+                    <a href="https://drive.google.com/file/d/1DH8TkrS8kEx1S2Fr4P-ztARc_dSyn2ic/view?usp=sharing" target="_blank" rel="noopener noreferrer"
+                        class="w-full py-2.5 px-4 rounded-xl bg-[#E7F9EE] hover:bg-[#DCFCE7] border border-[#86EFAC] text-[#15803D] text-sm font-bold inline-flex items-center justify-center gap-2 transition">
+                        <span>🤖</span>
+                        <span>Download APK Android (Google Drive)</span>
+                    </a>
+                    <a href="https://github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk" target="_blank" rel="noopener noreferrer"
+                        class="w-full py-2 px-4 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-slate-600 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition">
+                        <span>⬇️</span>
+                        <span>Link Alternatif APK (GitHub Releases)</span>
+                    </a>
+                </div>
             `
             : '';
 
