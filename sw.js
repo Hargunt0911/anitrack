@@ -1,5 +1,5 @@
 // AniTrack PWA Service Worker — Network-First App Shell (Safe for Supabase & Live Updates)
-const CACHE_NAME = 'anitrack-shell-v20261202b';
+const CACHE_NAME = 'anitrack-shell-v20261202c';
 const APP_SHELL = [
     './',
     './index.html',
@@ -8,6 +8,7 @@ const APP_SHELL = [
     './siswa.html',
     './anitrack-core.js',
     './logo-anitrack.png',
+    './anibot-icon.png',
     './manifest.json'
 ];
 

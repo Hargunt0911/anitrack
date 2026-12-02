@@ -2604,6 +2604,8 @@
             if (document.getElementById('anibotFabBtn')) return;
         }
 
+        const ANIBOT_ICON_SRC = './anibot-icon.png?v=20261202c';
+
         if (!document.getElementById('anibotStyle')) {
             const st = document.createElement('style');
             st.id = 'anibotStyle';
@@ -2612,24 +2614,120 @@
                     position: fixed;
                     right: 16px;
                     bottom: 84px;
-                    z-index: 65;
-                    background: linear-gradient(135deg, #0082E6 0%, #6366F1 100%);
-                    color: #FFFFFF;
-                    border: 1px solid rgba(255,255,255,0.28);
+                    z-index: 89;
+                    width: 54px;
+                    height: 54px;
+                    padding: 0;
                     border-radius: 999px;
-                    padding: 10px 15px;
-                    font-size: 12.5px;
-                    font-weight: 800;
+                    background: linear-gradient(135deg, #0095FF 0%, #6366F1 100%);
+                    color: #FFFFFF;
+                    border: 2.5px solid #FFFFFF;
                     display: inline-flex;
                     align-items: center;
-                    gap: 6px;
-                    box-shadow: 0 10px 26px rgba(37, 99, 235, 0.36);
+                    justify-content: center;
+                    box-shadow: 0 10px 28px rgba(37, 99, 235, 0.38), 0 2px 8px rgba(15, 23, 42, 0.14);
                     cursor: pointer;
-                    transition: transform 0.15s ease, box-shadow 0.15s ease;
+                    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
                 }
-                #anibotFabBtn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(37, 99, 235, 0.44); }
-                @media (min-width: 1024px) { #anibotFabBtn { bottom: 22px; right: 22px; } }
-                html.dark #anibotModalCard { background-color: #111827 !important; border-color: #253349 !important; }
+                #anibotFabBtn:hover {
+                    transform: translateY(-3px) scale(1.04);
+                    box-shadow: 0 14px 34px rgba(37, 99, 235, 0.48), 0 4px 12px rgba(15, 23, 42, 0.16);
+                }
+                #anibotFabBtn .anibot-fab-avatar {
+                    width: 100%;
+                    height: 100%;
+                    border-radius: 999px;
+                    object-fit: cover;
+                    display: block;
+                }
+                #anibotFabBtn .anibot-fab-close {
+                    display: none;
+                    font-size: 20px;
+                    font-weight: 800;
+                    line-height: 1;
+                }
+                #anibotFabBtn.is-open .anibot-fab-avatar,
+                #anibotFabBtn.is-open .anibot-fab-dot { display: none; }
+                #anibotFabBtn.is-open .anibot-fab-close { display: inline-flex; }
+                #anibotFabBtn .anibot-fab-dot {
+                    position: absolute;
+                    right: 0;
+                    bottom: 0;
+                    width: 13px;
+                    height: 13px;
+                    border-radius: 999px;
+                    background: #10B981;
+                    border: 2px solid #FFFFFF;
+                    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+                }
+                #anibotFabBtn .anibot-fab-tip {
+                    position: absolute;
+                    right: 66px;
+                    top: 50%;
+                    transform: translateY(-50%) translateX(6px);
+                    background: #0F172A;
+                    color: #FFFFFF;
+                    font-size: 11.5px;
+                    font-weight: 700;
+                    padding: 6px 11px;
+                    border-radius: 10px;
+                    white-space: nowrap;
+                    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+                    opacity: 0;
+                    pointer-events: none;
+                    transition: opacity 0.16s ease, transform 0.16s ease;
+                }
+                #anibotFabBtn:hover .anibot-fab-tip { opacity: 1; transform: translateY(-50%) translateX(0); }
+                #anibotFabBtn.is-open .anibot-fab-tip { display: none; }
+                #anibotDrawer {
+                    position: fixed;
+                    left: 10px;
+                    right: 10px;
+                    bottom: 82px;
+                    height: min(74vh, 560px);
+                    z-index: 90;
+                    display: flex;
+                    flex-direction: column;
+                    background: #FFFFFF;
+                    border: 1px solid #E2E8F0;
+                    border-radius: 22px;
+                    box-shadow: 0 22px 56px rgba(15, 23, 42, 0.24), 0 4px 16px rgba(15, 23, 42, 0.08);
+                    overflow: hidden;
+                    transform-origin: bottom right;
+                    transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+                }
+                #anibotDrawer.anibot-hidden {
+                    opacity: 0;
+                    transform: translateY(16px) scale(0.96);
+                    pointer-events: none;
+                    visibility: hidden;
+                }
+                @media (max-width: 639px) {
+                    #anibotFabBtn.is-open { opacity: 0; pointer-events: none; }
+                    #anibotFabBtn .anibot-fab-tip { display: none; }
+                    #anibotDockBtn { display: none !important; }
+                }
+                @media (min-width: 640px) {
+                    #anibotFabBtn { width: 58px; height: 58px; right: 22px; bottom: 22px; }
+                    #anibotDrawer {
+                        left: auto;
+                        right: 22px;
+                        bottom: 92px;
+                        width: 392px;
+                        max-width: calc(100vw - 36px);
+                        height: min(585px, calc(100vh - 116px));
+                    }
+                    #anibotDrawer.is-docked {
+                        top: 14px;
+                        bottom: 92px;
+                        right: 18px;
+                        width: 430px;
+                        height: auto;
+                    }
+                }
+                html.dark #anibotFabBtn { border-color: #1E293B; }
+                html.dark #anibotFabBtn .anibot-fab-dot { border-color: #1E293B; }
+                html.dark #anibotDrawer { background-color: #111827 !important; border-color: #253349 !important; box-shadow: 0 22px 56px rgba(0, 0, 0, 0.55); }
                 html.dark #anibotAdminBar { background-color: #172033 !important; border-color: #253349 !important; }
                 html.dark #anibotMessages { background-color: #0B1120 !important; }
                 html.dark .anibot-msg-ai { background-color: #1E293B !important; border-color: #334155 !important; color: #E2E8F0 !important; }
@@ -2644,6 +2742,7 @@
         const firstName = String(curU.full_name || '').trim().split(/\s+/)[0] || 'Sobat';
         const state = {
             open: false,
+            docked: false,
             sending: false,
             studentEnabled: false,
             togglingStudent: false,
@@ -2676,9 +2775,15 @@
         const fab = document.createElement('button');
         fab.id = 'anibotFabBtn';
         fab.type = 'button';
-        fab.setAttribute('aria-label', 'Buka Asisten AI AniBot');
-        fab.innerHTML = '<span>✨</span><span>AniBot AI</span>';
-        fab.onclick = () => openAniBotModal();
+        fab.setAttribute('aria-label', 'Buka atau tutup chat AniBot AI');
+        fab.setAttribute('aria-expanded', 'false');
+        fab.innerHTML = `
+            <img src="${ANIBOT_ICON_SRC}" alt="AniBot AI" class="anibot-fab-avatar" onerror="this.style.display='none';this.nextElementSibling.style.display='inline';" />
+            <span style="display:none;font-size:22px;">🤖</span>
+            <span class="anibot-fab-close" aria-hidden="true">✕</span>
+            <span class="anibot-fab-dot" aria-hidden="true"></span>
+            <span class="anibot-fab-tip">Tanya AniBot AI ✨</span>`;
+        fab.onclick = () => toggleAniBotDrawer();
         document.body.appendChild(fab);
 
         function renderAniBotMessages() {
@@ -2690,22 +2795,24 @@
                 if (m.role === 'user') {
                     return `
                         <div class="flex justify-end">
-                            <div class="max-w-[85%] rounded-2xl rounded-br-sm px-3.5 py-2.5 bg-[#0082E6] text-white text-xs leading-relaxed shadow-sm space-y-2">
+                            <div class="max-w-[84%] rounded-2xl rounded-br-sm px-3.5 py-2.5 bg-[#0082E6] text-white text-xs leading-relaxed shadow-sm space-y-2">
                                 ${m.imgUrl ? `<img src="${m.imgUrl}" alt="Lampiran gambar" class="max-h-40 rounded-lg border border-white/25 object-contain" />` : ''}
                                 ${m.text ? `<div>${formatAiMarkdownLite(m.text)}</div>` : ''}
                             </div>
                         </div>`;
                 }
                 return `
-                    <div class="flex justify-start">
-                        <div class="anibot-msg-ai max-w-[90%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 bg-white border border-[#E2E8F0] text-[#1E293B] text-xs leading-relaxed shadow-xs">
+                    <div class="flex items-end gap-2 justify-start">
+                        <img src="${ANIBOT_ICON_SRC}" alt="AniBot" class="w-6 h-6 rounded-full object-cover border border-[#E2E8F0] shrink-0 shadow-xs" onerror="this.style.display='none'" />
+                        <div class="anibot-msg-ai max-w-[85%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 bg-white border border-[#E2E8F0] text-[#1E293B] text-xs leading-relaxed shadow-xs">
                             ${formatAiMarkdownLite(m.text)}
                         </div>
                     </div>`;
             }).join('') + (state.sending ? `
-                <div class="flex justify-start">
+                <div class="flex items-end gap-2 justify-start">
+                    <img src="${ANIBOT_ICON_SRC}" alt="AniBot" class="w-6 h-6 rounded-full object-cover border border-[#E2E8F0] shrink-0" onerror="this.style.display='none'" />
                     <div class="anibot-msg-ai rounded-2xl rounded-bl-sm px-3.5 py-2.5 bg-white border border-[#E2E8F0] text-slate-400 text-xs font-semibold animate-pulse">
-                        ✨ AniBot sedang berpikir...
+                        ✨ AniBot sedang mengetik...
                     </div>
                 </div>` : '');
             box.scrollTop = box.scrollHeight;
@@ -2805,9 +2912,30 @@
 
         global.closeAniBotModal = function () {
             state.open = false;
-            const modal = document.getElementById('anibotModal');
-            if (modal) modal.classList.add('hidden');
+            const drawer = document.getElementById('anibotDrawer');
+            if (drawer) drawer.classList.add('anibot-hidden');
+            fab.classList.remove('is-open');
+            fab.setAttribute('aria-expanded', 'false');
         };
+
+        global.toggleAniBotDock = function () {
+            state.docked = !state.docked;
+            const drawer = document.getElementById('anibotDrawer');
+            const dockBtn = document.getElementById('anibotDockBtn');
+            if (drawer) drawer.classList.toggle('is-docked', state.docked);
+            if (dockBtn) {
+                dockBtn.title = state.docked ? 'Perkecil ke mode pop-up pojok' : 'Perluas ke panel samping penuh';
+                dockBtn.textContent = state.docked ? '⤡' : '⤢';
+            }
+        };
+
+        function toggleAniBotDrawer() {
+            if (state.open) {
+                global.closeAniBotModal();
+                return;
+            }
+            openAniBotDrawer();
+        }
 
         function renderAniBotAdminBar() {
             const bar = document.getElementById('anibotAdminBar');
@@ -2819,7 +2947,7 @@
                         ${on ? '🎓 AniBot di Portal Siswa: AKTIF (15x/hari)' : '🔒 Mode Khusus Guru & Admin (Siswa: OFF)'}
                     </div>
                     <div class="text-[10px] text-slate-500">
-                        ${on ? 'Tombol ✨ AniBot tampil di HP/web siswa.' : 'Layar siswa tetap bersih & kuota AI fokus untuk guru.'}
+                        ${on ? 'Ikon AniBot tampil di HP/web siswa.' : 'Layar siswa tetap bersih & kuota AI fokus untuk guru.'}
                     </div>
                 </div>
                 <button type="button" onclick="toggleStudentAniBotAccess()" ${state.togglingStudent ? 'disabled' : ''}
@@ -2848,68 +2976,74 @@
             renderAniBotAdminBar();
         };
 
-        function openAniBotModal() {
+        function openAniBotDrawer() {
             state.open = true;
-            let modal = document.getElementById('anibotModal');
-            if (!modal) {
-                modal = document.createElement('div');
-                modal.id = 'anibotModal';
-                modal.setAttribute('role', 'dialog');
-                modal.setAttribute('aria-modal', 'true');
-                modal.setAttribute('aria-labelledby', 'anibotModalTitle');
-                modal.className = 'fixed inset-0 z-[92] bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4';
-                modal.onclick = (e) => { if (e.target === modal) global.closeAniBotModal(); };
-                modal.innerHTML = `
-                    <div id="anibotModalCard" class="bg-white border border-[#E2E8F0] rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-lg h-[86vh] sm:h-[620px] max-h-[90vh] flex flex-col overflow-hidden">
-                        <div class="px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0" style="background:linear-gradient(135deg,#0082E6 0%,#6366F1 100%);">
+            fab.classList.add('is-open');
+            fab.setAttribute('aria-expanded', 'true');
+            let drawer = document.getElementById('anibotDrawer');
+            if (!drawer) {
+                drawer = document.createElement('aside');
+                drawer.id = 'anibotDrawer';
+                drawer.setAttribute('role', 'dialog');
+                drawer.setAttribute('aria-label', 'Chat AniBot AI');
+                drawer.className = 'anibot-hidden';
+                drawer.innerHTML = `
+                    <div class="px-3.5 py-3 text-white flex items-center justify-between gap-2 shrink-0" style="background:linear-gradient(135deg,#0082E6 0%,#6366F1 100%);">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="relative shrink-0">
+                                <img src="${ANIBOT_ICON_SRC}" alt="AniBot" class="w-9 h-9 rounded-full object-cover border-2 border-white/60 shadow-sm" onerror="this.style.display='none'" />
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#0082E6] absolute -right-0.5 -bottom-0.5"></span>
+                            </div>
                             <div class="min-w-0">
-                                <div id="anibotModalTitle" class="text-sm font-extrabold flex items-center gap-1.5">✨ AniBot — Mentor Animasi AI</div>
-                                <div class="text-[10.5px] opacity-90 flex items-center gap-2 mt-0.5">
-                                    <span>Powered by Gemini</span>
+                                <div id="anibotModalTitle" class="text-sm font-extrabold leading-tight truncate">AniBot AI</div>
+                                <div class="text-[10.5px] opacity-90 flex items-center gap-1.5 mt-0.5 truncate">
+                                    <span>Gemini</span>
                                     <span>•</span>
                                     <span id="anibotQuotaBadge" class="font-mono font-bold">${esc(state.quotaText)}</span>
                                 </div>
                             </div>
-                            <div class="flex items-center gap-1.5 shrink-0">
-                                <button type="button" onclick="resetAniBotChat()" title="Mulai percakapan baru" aria-label="Reset percakapan"
-                                    class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center justify-center cursor-pointer">↺</button>
-                                <button type="button" onclick="closeAniBotModal()" aria-label="Tutup AniBot"
-                                    class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold flex items-center justify-center cursor-pointer">✕</button>
-                            </div>
                         </div>
-
-                        ${canManageStudentAi ? '<div id="anibotAdminBar" class="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2.5 shrink-0"></div>' : ''}
-
-                        <div id="anibotMessages" class="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#F3F6FB]"></div>
-
-                        <div id="anibotFooter" class="p-3 bg-white border-t border-[#EDF1F7] space-y-2 shrink-0">
-                            <div class="flex flex-wrap gap-1.5">
-                                ${quickChips.map((ch) => `
-                                    <button type="button" onclick="sendAniBotPrompt('${esc(ch)}')"
-                                        class="anibot-chip px-2.5 py-1 rounded-full bg-[#F8FAFC] hover:bg-[#EAF4FF] border border-[#E2E8F0] hover:border-[#0095FF] text-[10.5px] font-semibold text-slate-600 transition cursor-pointer">${esc(ch)}</button>
-                                `).join('')}
-                            </div>
-                            <div id="anibotImgPreview" class="hidden"></div>
-                            <form onsubmit="event.preventDefault(); sendAniBotPrompt();" class="flex items-center gap-2">
-                                <label title="Unggah screenshot karya / error untuk dianalisis AI"
-                                    class="w-10 h-10 rounded-xl bg-[#F1F5F9] hover:bg-[#EAF4FF] border border-[#E2E8F0] text-slate-600 hover:text-[#0082E6] flex items-center justify-center shrink-0 cursor-pointer transition">
-                                    <span class="text-base">📷</span>
-                                    <input id="anibotImgInput" type="file" accept="image/*" class="hidden" onchange="handleAniBotImagePick(this)" />
-                                </label>
-                                <input id="anibotInput" name="anibotInput" type="text" autocomplete="off" aria-label="Tulis pertanyaan untuk AniBot AI"
-                                    placeholder="Tanya animasi, error software, atau lampirkan gambar..."
-                                    class="flex-1 min-w-0 px-3.5 py-2.5 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
-                                <button id="anibotSendBtn" type="submit"
-                                    class="h-10 px-4 rounded-xl bg-[#0082E6] hover:bg-[#006EC4] text-white text-xs font-extrabold shrink-0 cursor-pointer transition">Kirim</button>
-                            </form>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button id="anibotDockBtn" type="button" onclick="toggleAniBotDock()" title="Perluas ke panel samping penuh" aria-label="Ubah ukuran panel samping"
+                                class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center justify-center cursor-pointer">⤢</button>
+                            <button type="button" onclick="resetAniBotChat()" title="Mulai percakapan baru" aria-label="Reset percakapan"
+                                class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center justify-center cursor-pointer">↺</button>
+                            <button type="button" onclick="closeAniBotModal()" title="Tutup chat" aria-label="Tutup AniBot"
+                                class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold flex items-center justify-center cursor-pointer">✕</button>
                         </div>
+                    </div>
+
+                    ${canManageStudentAi ? '<div id="anibotAdminBar" class="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2.5 shrink-0"></div>' : ''}
+
+                    <div id="anibotMessages" class="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#F3F6FB]"></div>
+
+                    <div id="anibotFooter" class="p-3 bg-white border-t border-[#EDF1F7] space-y-2 shrink-0">
+                        <div class="flex flex-wrap gap-1.5">
+                            ${quickChips.map((ch) => `
+                                <button type="button" onclick="sendAniBotPrompt('${esc(ch)}')"
+                                    class="anibot-chip px-2.5 py-1 rounded-full bg-[#F8FAFC] hover:bg-[#EAF4FF] border border-[#E2E8F0] hover:border-[#0095FF] text-[10.5px] font-semibold text-slate-600 transition cursor-pointer">${esc(ch)}</button>
+                            `).join('')}
+                        </div>
+                        <div id="anibotImgPreview" class="hidden"></div>
+                        <form onsubmit="event.preventDefault(); sendAniBotPrompt();" class="flex items-center gap-2">
+                            <label title="Unggah screenshot karya / error untuk dianalisis AI"
+                                class="w-10 h-10 rounded-xl bg-[#F1F5F9] hover:bg-[#EAF4FF] border border-[#E2E8F0] text-slate-600 hover:text-[#0082E6] flex items-center justify-center shrink-0 cursor-pointer transition">
+                                <span class="text-base">📷</span>
+                                <input id="anibotImgInput" type="file" accept="image/*" class="hidden" onchange="handleAniBotImagePick(this)" />
+                            </label>
+                            <input id="anibotInput" name="anibotInput" type="text" autocomplete="off" aria-label="Tulis pertanyaan untuk AniBot AI"
+                                placeholder="Tulis pesan untuk AniBot..."
+                                class="flex-1 min-w-0 px-3.5 py-2.5 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                            <button id="anibotSendBtn" type="submit"
+                                class="h-10 px-3.5 rounded-xl bg-[#0082E6] hover:bg-[#006EC4] text-white text-xs font-extrabold shrink-0 cursor-pointer transition">Kirim</button>
+                        </form>
                     </div>`;
-                document.body.appendChild(modal);
+                document.body.appendChild(drawer);
                 document.addEventListener('keydown', (ev) => {
                     if (ev.key === 'Escape' && state.open) global.closeAniBotModal();
                 });
             }
-            modal.classList.remove('hidden');
+            requestAnimationFrame(() => drawer.classList.remove('anibot-hidden'));
             renderAniBotAdminBar();
             renderAniBotMessages();
             renderPendingImg();
@@ -2926,7 +3060,7 @@
                     }
                 }
             }).catch(() => {});
-            setTimeout(() => { try { document.getElementById('anibotInput')?.focus(); } catch { /* ignore */ } }, 60);
+            setTimeout(() => { try { document.getElementById('anibotInput')?.focus(); } catch { /* ignore */ } }, 120);
         }
     }
 
