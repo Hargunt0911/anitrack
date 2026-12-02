@@ -2554,12 +2554,323 @@
         }, 1800);
     }
 
+    // ==================== ANIBOT AI (GEMINI MENTOR & ASISTEN GURU) ====================
+    async function callAniTrackAi(payload = {}) {
+        try {
+            const tok = getSessionToken();
+            if (!tok) return { ok: false, error: 'Silakan login ulang untuk menggunakan AniBot AI.' };
+            const res = await fetch(`${SUPABASE_URL}/functions/v1/anitrack-ai`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    apikey: SUPABASE_ANON_KEY,
+                    'x-anitrack-session': tok
+                },
+                body: JSON.stringify(payload || {})
+            });
+            return await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+        } catch (err) {
+            return { ok: false, error: err?.message || 'Gagal menghubungi server AI. Cek koneksi internet.' };
+        }
+    }
+
+    function formatAiMarkdownLite(rawText) {
+        let html = esc(String(rawText || '').trim());
+        html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        html = html.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-200/70 font-mono text-[11px]">$1</code>');
+        html = html.replace(/\r?\n/g, '<br>');
+        return html;
+    }
+
+    function initAniBotWidget() {
+        const curU = getUser();
+        if (!curU || !curU.id || !getSessionToken()) return;
+        const pName = String(global.location?.pathname || '').toLowerCase();
+        if (pName.endsWith('/index.html') || pName === '/' || pName.endsWith('/panduan.html')) return;
+        if (document.getElementById('anibotFabBtn')) return;
+
+        if (!document.getElementById('anibotStyle')) {
+            const st = document.createElement('style');
+            st.id = 'anibotStyle';
+            st.textContent = `
+                #anibotFabBtn {
+                    position: fixed;
+                    right: 16px;
+                    bottom: 84px;
+                    z-index: 65;
+                    background: linear-gradient(135deg, #0082E6 0%, #6366F1 100%);
+                    color: #FFFFFF;
+                    border: 1px solid rgba(255,255,255,0.28);
+                    border-radius: 999px;
+                    padding: 10px 15px;
+                    font-size: 12.5px;
+                    font-weight: 800;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    box-shadow: 0 10px 26px rgba(37, 99, 235, 0.36);
+                    cursor: pointer;
+                    transition: transform 0.15s ease, box-shadow 0.15s ease;
+                }
+                #anibotFabBtn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(37, 99, 235, 0.44); }
+                @media (min-width: 1024px) { #anibotFabBtn { bottom: 22px; right: 22px; } }
+                html.dark #anibotModalCard { background-color: #111827 !important; border-color: #253349 !important; }
+                html.dark #anibotMessages { background-color: #0B1120 !important; }
+                html.dark .anibot-msg-ai { background-color: #1E293B !important; border-color: #334155 !important; color: #E2E8F0 !important; }
+                html.dark .anibot-chip { background-color: #1E293B !important; border-color: #334155 !important; color: #CBD5E1 !important; }
+                html.dark #anibotFooter { background-color: #111827 !important; border-color: #253349 !important; }
+                html.dark #anibotInput { background-color: #1A2438 !important; border-color: #334155 !important; color: #F1F5F9 !important; }
+            `;
+            document.head.appendChild(st);
+        }
+
+        const isStudent = curU.role === 'student';
+        const firstName = String(curU.full_name || '').trim().split(/\s+/)[0] || 'Sobat';
+        const state = {
+            open: false,
+            sending: false,
+            quotaText: isStudent ? 'Kuota: 20/hari' : 'Kuota: 60/hari',
+            pendingImgDataUrl: '',
+            pendingImgMime: 'image/jpeg',
+            messages: [
+                {
+                    role: 'model',
+                    text: isStudent
+                        ? `Halo **${firstName}**! Saya **AniBot**, asisten mentor Animasi SMKN 4 Malang 🎬\n\nTanyakan apa saja soal **Blender, After Effects, Krita, Animate, 12 Prinsip Animasi**, minta penjelasan catatan revisi guru, atau **unggah gambar screenshot karya/error** (ikon 📷) untuk saya bantu analisis!`
+                        : `Halo **${firstName}**! Saya **AniBot AI** untuk Guru & Admin AniTrack 🎬\n\nBapak/Ibu bisa tanya ide rubrik penilaian, solusi teknis software animasi, atau gunakan tombol **✨ Rapikan dengan AI** di modal Revisi dan **✨ Evaluasi AI** di Detail KPI Siswa!`
+                }
+            ]
+        };
+
+        const quickChips = isStudent
+            ? [
+                '🎨 Tips bikin gerakan animasi tidak kaku',
+                '🛠️ Cara atasi error render di Blender',
+                '📝 Bantu pahami catatan revisi tugas saya',
+                '⏰ Tips bagi waktu biar kejar Lencana Emas'
+            ]
+            : [
+                '📋 Buatkan rubrik penilaian animasi 2D/3D',
+                '🤝 Cara memotivasi siswa yang sering telat setor',
+                '💡 Ide proyek animasi singkat untuk SMK'
+            ];
+
+        const fab = document.createElement('button');
+        fab.id = 'anibotFabBtn';
+        fab.type = 'button';
+        fab.setAttribute('aria-label', 'Buka Asisten AI AniBot');
+        fab.innerHTML = '<span>✨</span><span>AniBot AI</span>';
+        fab.onclick = () => openAniBotModal();
+        document.body.appendChild(fab);
+
+        function renderAniBotMessages() {
+            const box = document.getElementById('anibotMessages');
+            const qEl = document.getElementById('anibotQuotaBadge');
+            if (qEl) qEl.textContent = state.quotaText;
+            if (!box) return;
+            box.innerHTML = state.messages.map((m) => {
+                if (m.role === 'user') {
+                    return `
+                        <div class="flex justify-end">
+                            <div class="max-w-[85%] rounded-2xl rounded-br-sm px-3.5 py-2.5 bg-[#0082E6] text-white text-xs leading-relaxed shadow-sm space-y-2">
+                                ${m.imgUrl ? `<img src="${m.imgUrl}" alt="Lampiran gambar" class="max-h-40 rounded-lg border border-white/25 object-contain" />` : ''}
+                                ${m.text ? `<div>${formatAiMarkdownLite(m.text)}</div>` : ''}
+                            </div>
+                        </div>`;
+                }
+                return `
+                    <div class="flex justify-start">
+                        <div class="anibot-msg-ai max-w-[90%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 bg-white border border-[#E2E8F0] text-[#1E293B] text-xs leading-relaxed shadow-xs">
+                            ${formatAiMarkdownLite(m.text)}
+                        </div>
+                    </div>`;
+            }).join('') + (state.sending ? `
+                <div class="flex justify-start">
+                    <div class="anibot-msg-ai rounded-2xl rounded-bl-sm px-3.5 py-2.5 bg-white border border-[#E2E8F0] text-slate-400 text-xs font-semibold animate-pulse">
+                        ✨ AniBot sedang berpikir...
+                    </div>
+                </div>` : '');
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function renderPendingImg() {
+            const wrap = document.getElementById('anibotImgPreview');
+            if (!wrap) return;
+            if (!state.pendingImgDataUrl) {
+                wrap.classList.add('hidden');
+                wrap.innerHTML = '';
+                return;
+            }
+            wrap.classList.remove('hidden');
+            wrap.innerHTML = `
+                <div class="inline-flex items-center gap-2 bg-[#EAF4FF] border border-[#BAE6FD] rounded-xl px-2.5 py-1.5">
+                    <img src="${state.pendingImgDataUrl}" alt="Preview" class="w-9 h-9 rounded-lg object-cover border border-white" />
+                    <span class="text-[11px] font-bold text-[#0082E6]">Gambar siap dianalisis</span>
+                    <button type="button" onclick="clearAniBotPendingImage()" aria-label="Hapus gambar" class="text-xs font-bold text-rose-600 px-1 cursor-pointer">✕</button>
+                </div>`;
+        }
+
+        global.clearAniBotPendingImage = function () {
+            state.pendingImgDataUrl = '';
+            const inp = document.getElementById('anibotImgInput');
+            if (inp) inp.value = '';
+            renderPendingImg();
+        };
+
+        global.handleAniBotImagePick = async function (inp) {
+            const file = inp?.files?.[0];
+            if (!file) return;
+            try {
+                const compressed = await compressProofImage(file, 1024, 0.78);
+                state.pendingImgDataUrl = compressed;
+                state.pendingImgMime = 'image/jpeg';
+                renderPendingImg();
+            } catch {
+                showToast('Gagal membaca gambar. Coba pilih file JPG/PNG lain.');
+            }
+        };
+
+        global.sendAniBotPrompt = async function (prefillText) {
+            if (state.sending) return;
+            const inp = document.getElementById('anibotInput');
+            const text = (typeof prefillText === 'string' ? prefillText : (inp?.value || '')).trim();
+            const imgDataUrl = state.pendingImgDataUrl || '';
+            if (!text && !imgDataUrl) return;
+
+            const history = state.messages
+                .slice(1)
+                .slice(-6)
+                .map((m) => ({ role: m.role, text: m.text }));
+
+            state.messages.push({ role: 'user', text: text || 'Tolong review gambar ini.', imgUrl: imgDataUrl });
+            if (inp && typeof prefillText !== 'string') inp.value = '';
+            state.pendingImgDataUrl = '';
+            renderPendingImg();
+            state.sending = true;
+            renderAniBotMessages();
+
+            const sendBtn = document.getElementById('anibotSendBtn');
+            if (sendBtn) sendBtn.disabled = true;
+
+            const base64Only = imgDataUrl.includes(',') ? imgDataUrl.split(',')[1] : '';
+            const res = await callAniTrackAi({
+                mode: 'chat',
+                message: text,
+                image_base64: base64Only || undefined,
+                image_mime: state.pendingImgMime,
+                history
+            });
+
+            state.sending = false;
+            if (sendBtn) sendBtn.disabled = false;
+
+            if (res && res.ok && res.reply) {
+                state.messages.push({ role: 'model', text: res.reply });
+                if (typeof res.remainingQuota === 'number' && typeof res.dailyLimit === 'number') {
+                    state.quotaText = `Sisa kuota: ${res.remainingQuota}/${res.dailyLimit}`;
+                }
+            } else {
+                state.messages.push({
+                    role: 'model',
+                    text: `⚠️ ${res?.error || 'Maaf, AniBot sedang sibuk. Coba kirim ulang beberapa detik lagi.'}`
+                });
+            }
+            renderAniBotMessages();
+        };
+
+        global.resetAniBotChat = function () {
+            state.messages = [state.messages[0]];
+            state.pendingImgDataUrl = '';
+            renderPendingImg();
+            renderAniBotMessages();
+        };
+
+        global.closeAniBotModal = function () {
+            state.open = false;
+            const modal = document.getElementById('anibotModal');
+            if (modal) modal.classList.add('hidden');
+        };
+
+        function openAniBotModal() {
+            state.open = true;
+            let modal = document.getElementById('anibotModal');
+            if (!modal) {
+                modal = document.createElement('div');
+                modal.id = 'anibotModal';
+                modal.setAttribute('role', 'dialog');
+                modal.setAttribute('aria-modal', 'true');
+                modal.setAttribute('aria-labelledby', 'anibotModalTitle');
+                modal.className = 'fixed inset-0 z-[92] bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4';
+                modal.onclick = (e) => { if (e.target === modal) global.closeAniBotModal(); };
+                modal.innerHTML = `
+                    <div id="anibotModalCard" class="bg-white border border-[#E2E8F0] rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-lg h-[86vh] sm:h-[620px] max-h-[90vh] flex flex-col overflow-hidden">
+                        <div class="px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0" style="background:linear-gradient(135deg,#0082E6 0%,#6366F1 100%);">
+                            <div class="min-w-0">
+                                <div id="anibotModalTitle" class="text-sm font-extrabold flex items-center gap-1.5">✨ AniBot — Mentor Animasi AI</div>
+                                <div class="text-[10.5px] opacity-90 flex items-center gap-2 mt-0.5">
+                                    <span>Powered by Gemini</span>
+                                    <span>•</span>
+                                    <span id="anibotQuotaBadge" class="font-mono font-bold">${esc(state.quotaText)}</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button type="button" onclick="resetAniBotChat()" title="Mulai percakapan baru" aria-label="Reset percakapan"
+                                    class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center justify-center cursor-pointer">↺</button>
+                                <button type="button" onclick="closeAniBotModal()" aria-label="Tutup AniBot"
+                                    class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold flex items-center justify-center cursor-pointer">✕</button>
+                            </div>
+                        </div>
+
+                        <div id="anibotMessages" class="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#F3F6FB]"></div>
+
+                        <div id="anibotFooter" class="p-3 bg-white border-t border-[#EDF1F7] space-y-2 shrink-0">
+                            <div class="flex flex-wrap gap-1.5">
+                                ${quickChips.map((ch) => `
+                                    <button type="button" onclick="sendAniBotPrompt('${esc(ch)}')"
+                                        class="anibot-chip px-2.5 py-1 rounded-full bg-[#F8FAFC] hover:bg-[#EAF4FF] border border-[#E2E8F0] hover:border-[#0095FF] text-[10.5px] font-semibold text-slate-600 transition cursor-pointer">${esc(ch)}</button>
+                                `).join('')}
+                            </div>
+                            <div id="anibotImgPreview" class="hidden"></div>
+                            <form onsubmit="event.preventDefault(); sendAniBotPrompt();" class="flex items-center gap-2">
+                                <label title="Unggah screenshot karya / error untuk dianalisis AI"
+                                    class="w-10 h-10 rounded-xl bg-[#F1F5F9] hover:bg-[#EAF4FF] border border-[#E2E8F0] text-slate-600 hover:text-[#0082E6] flex items-center justify-center shrink-0 cursor-pointer transition">
+                                    <span class="text-base">📷</span>
+                                    <input id="anibotImgInput" type="file" accept="image/*" class="hidden" onchange="handleAniBotImagePick(this)" />
+                                </label>
+                                <input id="anibotInput" name="anibotInput" type="text" autocomplete="off" aria-label="Tulis pertanyaan untuk AniBot AI"
+                                    placeholder="Tanya animasi, error software, atau lampirkan gambar..."
+                                    class="flex-1 min-w-0 px-3.5 py-2.5 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                                <button id="anibotSendBtn" type="submit"
+                                    class="h-10 px-4 rounded-xl bg-[#0082E6] hover:bg-[#006EC4] text-white text-xs font-extrabold shrink-0 cursor-pointer transition">Kirim</button>
+                            </form>
+                        </div>
+                    </div>`;
+                document.body.appendChild(modal);
+                document.addEventListener('keydown', (ev) => {
+                    if (ev.key === 'Escape' && state.open) global.closeAniBotModal();
+                });
+            }
+            modal.classList.remove('hidden');
+            renderAniBotMessages();
+            renderPendingImg();
+            callAniTrackAi({ mode: 'quota' }).then((q) => {
+                if (q && q.ok && typeof q.remainingQuota === 'number') {
+                    state.quotaText = `Sisa kuota: ${q.remainingQuota}/${q.dailyLimit}`;
+                    const qEl = document.getElementById('anibotQuotaBadge');
+                    if (qEl) qEl.textContent = state.quotaText;
+                }
+            }).catch(() => {});
+            setTimeout(() => { try { document.getElementById('anibotInput')?.focus(); } catch { /* ignore */ } }, 60);
+        }
+    }
+
     function initPwaSupport() {
         updatePwaInstallButtons();
         // Sinkronkan sesi login tersimpan ke Android APK agar notifikasi latar belakang tetap aktif
         const curU = getUser();
         if (curU && curU.id) syncNativeAndroidSession(curU);
         initAndroidInAppUpdater();
+        initAniBotWidget();
         global.addEventListener('beforeinstallprompt', (e) => {
             e.preventDefault();
             deferredPwaPrompt = e;
@@ -8369,9 +8680,15 @@
                             </div>
 
                             <div>
-                                <label class="block text-[11px] font-bold text-slate-600 mb-1">Catatan Revisi / Feedback Guru <span class="text-slate-400 font-normal">(Bisa langsung tekan Ctrl+V gambar screenshot di sini!)</span></label>
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                    <label for="revComposerText" class="text-[11px] font-bold text-slate-600">Catatan Revisi / Feedback Guru <span class="text-slate-400 font-normal">(Bisa tekan Ctrl+V screenshot!)</span></label>
+                                    <button id="revComposerAiBtn" type="button" onclick="polishRevisionWithAi(this)"
+                                        class="px-2.5 py-1 rounded-lg bg-[#EEF2FF] hover:bg-[#6366F1] text-[#4338CA] hover:text-white border border-[#C7D2FE] text-[10.5px] font-extrabold transition cursor-pointer">
+                                        ✨ Rapikan dengan AI
+                                    </button>
+                                </div>
                                 <textarea id="revComposerText" rows="4"
-                                    placeholder="Tulis catatan perbaikan untuk siswa, lalu tekan Ctrl+V untuk menempel screenshot coretan..."
+                                    placeholder="Tulis poin singkat perbaikan (misal: tangan kaku, lighting terlalu gelap) lalu klik ✨ Rapikan dengan AI, atau tekan Ctrl+V untuk menempel screenshot..."
                                     class="w-full px-3.5 py-2.5 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]"></textarea>
                             </div>
 
@@ -8444,6 +8761,38 @@
             renderRevisionComposerPreviews();
             modal.classList.remove('hidden');
             setTimeout(() => document.getElementById('revComposerText')?.focus(), 80);
+        };
+
+        global.polishRevisionWithAi = async function (btn) {
+            const ta = document.getElementById('revComposerText');
+            const rough = (ta?.value || '').trim();
+            if (!rough) {
+                showToast('Tulis poin singkat dulu (misal: "gerakan kaku, lighting gelap") lalu klik ✨ Rapikan dengan AI.');
+                ta?.focus();
+                return;
+            }
+            const { taskId, studentId } = revComposerState;
+            const taskObj = (projectDataCache.allTasks || []).find((t) => t.id === taskId);
+            const stuObj = (projectDataCache.studentList || []).find((s) => s.id === studentId)
+                || (projectDataCache.allStudentsList || []).find((s) => s.id === studentId);
+            const stVal = document.getElementById('revComposerStatus')?.value || 'revisi';
+            const prevTxt = btn ? btn.textContent : '✨ Rapikan dengan AI';
+            if (btn) { btn.disabled = true; btn.textContent = '✨ Menyusun...'; }
+            const res = await callAniTrackAi({
+                mode: 'draft_revision',
+                student_name: stuObj?.full_name || 'Siswa',
+                sub_concentration: stuObj?.sub_concentration || 'Animasi',
+                task_title: taskObj?.title || 'Tugas Project',
+                status: stVal,
+                rough_notes: rough
+            });
+            if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+            if (res && res.ok && res.reply) {
+                if (ta) ta.value = res.reply;
+                showToast('Catatan feedback berhasil dirapikan oleh AI ✨ Silakan cek lalu simpan.');
+            } else {
+                showToast(res?.error || 'Gagal menyusun catatan AI.');
+            }
         };
 
         global.submitRevisionComposer = async function (btn) {
@@ -10964,6 +11313,19 @@
                                     </div>`;
                             }).join('')}
                         </div>
+
+                        <div class="bg-[#EEF2FF]/60 border border-[#C7D2FE] rounded-xl p-3.5 space-y-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="text-xs font-extrabold text-[#3730A3]">✨ Asisten AI — Narasi Rapor &amp; Saran Pembinaan</span>
+                                <button id="kpiAiSummaryBtn" type="button" onclick="generateStudentKpiAiSummary('${esc(s.id)}', this)"
+                                    class="px-3 py-1.5 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white text-[11px] font-extrabold transition cursor-pointer">
+                                    ✨ Analisis AI
+                                </button>
+                            </div>
+                            <div id="kpiAiSummaryBox" class="text-xs text-slate-600 leading-relaxed">
+                                Klik <strong>✨ Analisis AI</strong> untuk membuat narasi evaluasi rapor &amp; 3 saran pembinaan khusus untuk ${esc(s.full_name || 'siswa ini')}.
+                            </div>
+                        </div>
                     </div>
 
                     <div class="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 px-4 sm:px-5 py-3 border-t border-[#EDF1F7] bg-white shrink-0">
@@ -10977,6 +11339,61 @@
             requestAnimationFrame(() => {
                 try { document.getElementById('kpiDetailCloseBtn')?.focus(); } catch { /* ignore */ }
             });
+        };
+
+        let lastKpiAiSummaryText = '';
+        global.generateStudentKpiAiSummary = async function (studentId, btn) {
+            const item = (kpiDataCache.items || []).find((x) => x.student?.id === studentId);
+            if (!item) { showToast('Data KPI siswa tidak ditemukan.'); return; }
+            const s = item.student;
+            const cfg = kpiConfigCache;
+            const box = document.getElementById('kpiAiSummaryBox');
+            const prevTxt = btn ? btn.textContent : '✨ Analisis AI';
+            if (btn) { btn.disabled = true; btn.textContent = '✨ Menganalisis...'; }
+            if (box) {
+                box.innerHTML = '<div class="text-xs text-[#4338CA] font-semibold animate-pulse">AniBot AI sedang menganalisis 5 indikator KPI & menyusun saran pembinaan...</div>';
+            }
+            const res = await callAniTrackAi({
+                mode: 'kpi_summary',
+                student_name: s.full_name || 'Siswa',
+                class_name: s.class_name || '-',
+                sub_concentration: s.sub_concentration || 'Animasi',
+                kpi: {
+                    finalScore: item.finalScore,
+                    grade: item.grade,
+                    targetScore: cfg.targetScore,
+                    scores: item.scores,
+                    details: item.details
+                }
+            });
+            if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+            if (res && res.ok && res.reply) {
+                lastKpiAiSummaryText = res.reply;
+                if (box) {
+                    box.innerHTML = `
+                        <div class="bg-white border border-[#C7D2FE] rounded-xl p-3 text-xs text-slate-700 leading-relaxed space-y-2">
+                            <div>${formatAiMarkdownLite(res.reply)}</div>
+                            <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                                <span class="text-[10.5px] text-slate-400">Siap ditempel ke Rapor / WA Orang Tua</span>
+                                <button type="button" onclick="copyKpiAiSummary()"
+                                    class="px-2.5 py-1 rounded-lg bg-[#EEF2FF] hover:bg-[#E0E7FF] text-[#3730A3] text-[11px] font-bold transition cursor-pointer">
+                                    📋 Salin Teks
+                                </button>
+                            </div>
+                        </div>`;
+                }
+            } else {
+                const errMsg = res?.error || 'Gagal membuat analisis AI.';
+                if (box) {
+                    box.innerHTML = `<div class="text-xs text-rose-600 font-semibold">⚠️ ${esc(errMsg)}</div>`;
+                }
+                showToast(errMsg);
+            }
+        };
+
+        global.copyKpiAiSummary = function () {
+            if (!lastKpiAiSummaryText) return;
+            copyTextToClipboard(lastKpiAiSummaryText, 'Ringkasan evaluasi AI disalin ✓');
         };
 
         global.refreshAllData = async function (opts = {}) {
@@ -11039,6 +11456,7 @@
         setSessionToken,
         clearSessionToken,
         sendAniTrackPush,
+        callAniTrackAi,
         ADMIN_ROLE_IDS_KEY,
         loadAdminRoleIds,
         saveAdminRoleIds,

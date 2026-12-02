@@ -118,7 +118,13 @@ Selama aplikasi Android terpasang dan izin notifikasi aktif, HP siswa otomatis m
   - **Hari-H & Telat 1–7 Hari**: 2x sehari (`06:30` & `15:00 WIB`).
   - **Telat > 7 Hari (> 1 Minggu)**: **Mode Pengingat Ketat 4x sehari** (`06:30`, `11:30`, `15:00`, `19:30 WIB`) dengan kalimat personal bervariasi tiap hari (7 variasi per waktu). **Berhenti otomatis seketika** begitu tugas dilaporkan selesai!
 
-### 3.6. Cetak Rapor PDF & Sertifikat
+### 3.6. AniBot AI — Asisten Mentor Animasi 24/7
+- Klik tombol bulat **`✨`** di pojok kanan bawah portal siswa (atau guru/admin) untuk membuka **AniBot AI (didukung Google Gemini)**.
+- **Tanya Jawab Pipeline & Software**: Tanyakan cara memperbaiki rigging, timing/spacing 2D/3D, Blender, After Effects, Adobe Animate, Toon Boom, hingga penjelasan catatan revisi guru. AniBot otomatis mengenali sub-konsentrasi dan daftar tugas/revisi aktif Anda.
+- **Review Gambar / Screenshot Karya (`📷`)**: Ketuk ikon kamera **`📷`** untuk mengunggah foto/screenshot storyboard, frame animasi, model 3D, atau error software agar AniBot langsung memberi masukan teknis langkah demi langkah.
+- **Kuota Harian**: Siswa mendapat kuota **20 pertanyaan/hari** (Guru/Admin **60/hari**), otomatis reset setiap pukul `00:00 WIB`.
+
+### 3.7. Cetak Rapor PDF & Sertifikat
 - Di portal siswa, Anda dapat mengunduh/mencetak **Rapor Jurnal & Progres Project (PDF)** lengkap dengan rincian tugas, Project Update, histori revisi, dan **Skor KPI**, serta **Sertifikat Penyelesaian** jika proyek telah tuntas.
 
 ---
@@ -138,7 +144,7 @@ Selama aplikasi Android terpasang dan izin notifikasi aktif, HP siswa otomatis m
 2. **Meninjau Setoran Siswa**:
    - Buka tugas yang memiliki badge **Menunggu Review**.
    - Klik **Buka Folder Drive Siswa** untuk mengecek karya siswa.
-   - Ubah status menjadi **Selesai (ACC)** atau **Revisi**, tulis catatan feedback, lalu klik **Simpan**.
+   - Ubah status menjadi **Selesai (ACC)** atau **Revisi**, tulis catatan feedback — atau tulis poin singkat saja (misal: *"gerakan tangan kaku, lighting gelap"*) lalu klik tombol **`✨ Rapikan dengan AI`** agar AI langsung menyusunnya menjadi catatan revisi yang sopan, terstruktur, dan jelas langkah perbaikannya sebelum klik **Simpan**.
    - **Anotasi Gambar Bukti**: Jika siswa melampirkan bukti gambar, klik tombol **Coret / Anotasi** untuk menggambar panah/lingkaran/teks revisi langsung di atas gambar karya siswa.
    - Begitu disimpan, **notifikasi push instan (< 2 detik) langsung terkirim ke HP siswa**.
 
@@ -156,7 +162,7 @@ Setiap **PJ Sub-Konsentrasi** memiliki hak penuh mengatur papan tahapan produksi
 1. Buka menu **KPI Siswa** dari sidebar kiri (atau tombol menu ☰ di HP).
 2. Lihat **4 Kartu Ringkasan**: *Rata-rata KPI*, *Capai Target (≥ KKM)*, *Perlu Pembinaan (< KKM)* (klik untuk langsung memfilter siswa yang perlu didampingi), dan *Top Performer*.
 3. Gunakan filter **Sub-Konsentrasi**, **Kelas**, **Predikat (`A/B/C/D`)**, **Urutan Skor**, atau pencarian nama.
-4. Klik **Detail** pada baris siswa untuk melihat rincian grafik 5 indikator KPI:
+4. Klik **Detail** pada baris siswa untuk melihat rincian grafik 5 indikator KPI — tersedia juga tombol **`✨ Analisis AI`** untuk menyusun otomatis **Narasi Evaluasi Rapor & 3 Saran Pembinaan Konkret** (lengkap dengan tombol **📋 Salin Teks** siap tempel ke rapor/WA orang tua):
    - **Ketuntasan Project** (default 35%)
    - **Ketepatan Deadline** (default 25%)
    - **Disiplin Daily Task** (default 15%)
