@@ -132,3 +132,25 @@ jobs:
             mobile-app/dist/AniTrack-Android.apk
             mobile-app/dist/android-version.json
           make_latest: true
+
+      - name: Sync APK to Google Drive (via Apps Script)
+        env:
+          GDRIVE_GAS_URL: ${{ secrets.GDRIVE_GAS_URL }}
+        run: |
+          if [ -z "$GDRIVE_GAS_URL" ]; then
+            echo "Note: Secret GDRIVE_GAS_URL belum dipasang — melewati upload otomatis ke Google Drive."
+            exit 0
+          fi
+          echo "Menunggu 5 detik agar file GitHub Release siap diunduh..."
+          sleep 5
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          PAYLOAD=$(printf '{"action":"sync_apk_release","apkUrl":"https://github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk","fileName":"AniTrack-Android.apk","versionName":"%s","versionCode":"%s"}' "$VERSION_NAME" "$VERSION_CODE")
+          echo "Mengirim perintah sinkronisasi APK v${VERSION_NAME} ke Google Drive..."
+          RESP=$(curl -sS -L --max-time 120 -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$GDRIVE_GAS_URL")
+          echo "Respon Google Drive Sync: $RESP"
+          if echo "$RESP" | grep -q '"ok":true'; then
+            echo "OK: AniTrack-Android.apk berhasil diunggah/diperbarui di Google Drive!"
+          else
+            echo "::warning::Sinkronisasi Google Drive belum berhasil — pastikan google-drive-sync.gs sudah di-deploy versi terbaru."
+          fi

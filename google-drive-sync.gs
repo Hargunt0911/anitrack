@@ -23,6 +23,142 @@ function getOrCreateSubfolder(parent, name) {
   return it.hasNext() ? it.next() : parent.createFolder(name);
 }
 
+/**
+ * Mengunduh APK terbaru dari GitHub Release resmi AniTrack dan menyimpannya
+ * ke subfolder "Aplikasi Android (APK)" di Google Drive.
+ * Jika file AniTrack-Android.apk sudah ada, isinya ditimpa langsung (PATCH)
+ * sehingga ID & link Google Drive tetap sama selamanya.
+ */
+function syncApkReleaseToDrive(rootFolder, opts) {
+  const options = opts || {};
+  const defaultUrl = 'https://github.com/Hargunt0911/anitrack/releases/latest/download/AniTrack-Android.apk';
+  const apkUrl = String(options.apkUrl || defaultUrl).trim();
+  const allowedPrefix = 'https://github.com/Hargunt0911/anitrack/releases/';
+  if (apkUrl.indexOf(allowedPrefix) !== 0) {
+    return { ok: false, error: 'URL APK ditolak: hanya mengizinkan rilis resmi GitHub Hargunt0911/anitrack.' };
+  }
+
+  const apkFileName = String(options.fileName || 'AniTrack-Android.apk').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const apkMime = 'application/vnd.android.package-archive';
+  const versionName = String(options.versionName || 'Terbaru');
+  const versionCode = String(options.versionCode || '-');
+
+  const res = UrlFetchApp.fetch(apkUrl, {
+    method: 'get',
+    followRedirects: true,
+    muteHttpExceptions: true
+  });
+  const code = res.getResponseCode();
+  if (code < 200 || code >= 300) {
+    return { ok: false, error: `Gagal mengunduh APK dari GitHub (HTTP ${code}).` };
+  }
+
+  const rawBytes = res.getContent();
+  if (!rawBytes || rawBytes.length < 300000) {
+    return { ok: false, error: `Ukuran file APK tidak valid (${rawBytes ? rawBytes.length : 0} bytes).` };
+  }
+
+  const root = rootFolder || DriveApp.getFolderById(ROOT_FOLDER_ID);
+  const apkFolder = getOrCreateSubfolder(root, 'Aplikasi Android (APK)');
+  try {
+    apkFolder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (err) { /* ignore */ }
+
+  let targetFile = null;
+  let updatedInPlace = false;
+  const existing = apkFolder.getFilesByName(apkFileName);
+  if (existing.hasNext()) {
+    const firstFile = existing.next();
+    // Rapikan jika ada file duplikat lama
+    while (existing.hasNext()) {
+      try { existing.next().setTrashed(true); } catch (err) { /* ignore */ }
+    }
+    // Coba perbarui isi file secara in-place via Drive API v3 agar link Google Drive tetap sama selamanya
+    try {
+      const patchRes = UrlFetchApp.fetch(
+        `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(firstFile.getId())}?uploadType=media`,
+        {
+          method: 'patch',
+          contentType: apkMime,
+          payload: rawBytes,
+          headers: { Authorization: `Bearer ${ScriptApp.getOAuthToken()}` },
+          muteHttpExceptions: true
+        }
+      );
+      if (patchRes.getResponseCode() >= 200 && patchRes.getResponseCode() < 300) {
+        targetFile = firstFile;
+        updatedInPlace = true;
+      }
+    } catch (err) { /* fallback create new */ }
+
+    if (!targetFile) {
+      try { firstFile.setTrashed(true); } catch (err) { /* ignore */ }
+    }
+  }
+
+  if (!targetFile) {
+    const blob = Utilities.newBlob(rawBytes, apkMime, apkFileName);
+    targetFile = apkFolder.createFile(blob);
+  }
+  try {
+    targetFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (err) { /* ignore */ }
+
+  const fileId = targetFile.getId();
+  const fileUrl = targetFile.getUrl();
+  const directDownloadUrl = `https://drive.google.com/uc?export=download&id=${fileId}`;
+  const sizeMb = (rawBytes.length / (1024 * 1024)).toFixed(2);
+  const nowWib = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd MMM yyyy, HH:mm') + ' WIB';
+
+  // Perbarui file catatan info versi di folder yang sama
+  const infoName = 'INFO-VERSI-APK.txt';
+  const infoText = [
+    'ANITRACK — APLIKASI ANDROID RESMI (SMKN 4 MALANG ANIMASI)',
+    '==========================================================',
+    `Nama File        : ${apkFileName}`,
+    `Versi            : v${versionName} (code ${versionCode})`,
+    `Ukuran           : ${sizeMb} MB`,
+    `Diperbarui       : ${nowWib}`,
+    `Link GDrive File : ${fileUrl}`,
+    `Download Langsung: ${directDownloadUrl}`,
+    `Folder APK       : ${apkFolder.getUrl()}`,
+    `Sumber GitHub    : ${apkUrl}`,
+    ''
+  ].join('\n');
+  const infoIt = apkFolder.getFilesByName(infoName);
+  if (infoIt.hasNext()) {
+    const infoFile = infoIt.next();
+    infoFile.setContent(infoText);
+  } else {
+    const infoFile = apkFolder.createFile(infoName, infoText, MimeType.PLAIN_TEXT);
+    try { infoFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (err) { /* ignore */ }
+  }
+
+  return {
+    ok: true,
+    updatedInPlace: updatedInPlace,
+    fileId: fileId,
+    fileName: apkFileName,
+    versionName: versionName,
+    versionCode: versionCode,
+    sizeBytes: rawBytes.length,
+    sizeMb: sizeMb,
+    updatedAtWib: nowWib,
+    fileUrl: fileUrl,
+    directDownloadUrl: directDownloadUrl,
+    folderUrl: apkFolder.getUrl()
+  };
+}
+
+/**
+ * Bisa dijalankan manual 1-klik dari Editor Google Apps Script (Run -> syncLatestApkManual)
+ */
+function syncLatestApkManual() {
+  const res = syncApkReleaseToDrive(null, {});
+  Logger.log(JSON.stringify(res, null, 2));
+  return res;
+}
+
 function jsonResponse(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
@@ -228,6 +364,18 @@ function doPost(e) {
         fileUrl: file.getUrl(),
         imageUrl: `https://lh3.googleusercontent.com/d/${fid}=w1200`
       });
+    }
+
+    // 1f. Auto-Sync APK Android terbaru dari GitHub Releases ke subfolder "Aplikasi Android (APK)"
+    //     Memperbarui isi file AniTrack-Android.apk yang sama (in-place PATCH) agar link GDrive tetap permanen!
+    if (action === 'sync_apk_release') {
+      const result = syncApkReleaseToDrive(root, {
+        apkUrl: payload.apkUrl,
+        fileName: payload.fileName,
+        versionName: payload.versionName,
+        versionCode: payload.versionCode
+      });
+      return jsonResponse(result);
     }
 
     // 2. Auto-log setiap Daily Task ke Google Spreadsheet bulanan di subfolder "Rekap Daily Task"
