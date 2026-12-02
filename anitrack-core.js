@@ -2582,12 +2582,27 @@
         return html;
     }
 
-    function initAniBotWidget() {
+    async function initAniBotWidget() {
         const curU = getUser();
         if (!curU || !curU.id || !getSessionToken()) return;
         const pName = String(global.location?.pathname || '').toLowerCase();
         if (pName.endsWith('/index.html') || pName === '/' || pName.endsWith('/panduan.html')) return;
         if (document.getElementById('anibotFabBtn')) return;
+
+        const isStudent = curU.role === 'student';
+        if (isStudent) {
+            try {
+                const { data: cfgRow } = await supabase
+                    .from('app_settings')
+                    .select('value')
+                    .eq('key', 'anibot_student_enabled')
+                    .maybeSingle();
+                if (String(cfgRow?.value || '').trim().toLowerCase() !== 'true') return;
+            } catch {
+                return;
+            }
+            if (document.getElementById('anibotFabBtn')) return;
+        }
 
         if (!document.getElementById('anibotStyle')) {
             const st = document.createElement('style');
@@ -2615,6 +2630,7 @@
                 #anibotFabBtn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(37, 99, 235, 0.44); }
                 @media (min-width: 1024px) { #anibotFabBtn { bottom: 22px; right: 22px; } }
                 html.dark #anibotModalCard { background-color: #111827 !important; border-color: #253349 !important; }
+                html.dark #anibotAdminBar { background-color: #172033 !important; border-color: #253349 !important; }
                 html.dark #anibotMessages { background-color: #0B1120 !important; }
                 html.dark .anibot-msg-ai { background-color: #1E293B !important; border-color: #334155 !important; color: #E2E8F0 !important; }
                 html.dark .anibot-chip { background-color: #1E293B !important; border-color: #334155 !important; color: #CBD5E1 !important; }
@@ -2624,12 +2640,14 @@
             document.head.appendChild(st);
         }
 
-        const isStudent = curU.role === 'student';
+        const canManageStudentAi = isAnyAdmin(curU) || pName.endsWith('/admin.html');
         const firstName = String(curU.full_name || '').trim().split(/\s+/)[0] || 'Sobat';
         const state = {
             open: false,
             sending: false,
-            quotaText: isStudent ? 'Kuota: 20/hari' : 'Kuota: 60/hari',
+            studentEnabled: false,
+            togglingStudent: false,
+            quotaText: isStudent ? 'Kuota: 15/hari' : 'Kuota: 60/hari',
             pendingImgDataUrl: '',
             pendingImgMime: 'image/jpeg',
             messages: [
@@ -2637,7 +2655,7 @@
                     role: 'model',
                     text: isStudent
                         ? `Halo **${firstName}**! Saya **AniBot**, asisten mentor Animasi SMKN 4 Malang 🎬\n\nTanyakan apa saja soal **Blender, After Effects, Krita, Animate, 12 Prinsip Animasi**, minta penjelasan catatan revisi guru, atau **unggah gambar screenshot karya/error** (ikon 📷) untuk saya bantu analisis!`
-                        : `Halo **${firstName}**! Saya **AniBot AI** untuk Guru & Admin AniTrack 🎬\n\nBapak/Ibu bisa tanya ide rubrik penilaian, solusi teknis software animasi, atau gunakan tombol **✨ Rapikan dengan AI** di modal Revisi dan **✨ Evaluasi AI** di Detail KPI Siswa!`
+                        : `Halo **${firstName}**! Saya **AniBot AI** untuk Guru & Admin AniTrack 🎬\n\nBapak/Ibu bisa tanya ide rubrik penilaian, solusi teknis software animasi, atau gunakan tombol **✨ Rapikan dengan AI** di modal Revisi dan **✨ Analisis AI** di Detail KPI Siswa!`
                 }
             ]
         };
@@ -2791,6 +2809,45 @@
             if (modal) modal.classList.add('hidden');
         };
 
+        function renderAniBotAdminBar() {
+            const bar = document.getElementById('anibotAdminBar');
+            if (!bar || !canManageStudentAi) return;
+            const on = Boolean(state.studentEnabled);
+            bar.innerHTML = `
+                <div class="min-w-0">
+                    <div class="text-[11px] font-extrabold ${on ? 'text-emerald-700' : 'text-slate-700'}">
+                        ${on ? '🎓 AniBot di Portal Siswa: AKTIF (15x/hari)' : '🔒 Mode Khusus Guru & Admin (Siswa: OFF)'}
+                    </div>
+                    <div class="text-[10px] text-slate-500">
+                        ${on ? 'Tombol ✨ AniBot tampil di HP/web siswa.' : 'Layar siswa tetap bersih & kuota AI fokus untuk guru.'}
+                    </div>
+                </div>
+                <button type="button" onclick="toggleStudentAniBotAccess()" ${state.togglingStudent ? 'disabled' : ''}
+                    class="px-2.5 py-1.5 rounded-lg text-[10.5px] font-extrabold shrink-0 transition cursor-pointer ${on
+                        ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                        : 'bg-[#EEF2FF] hover:bg-[#E0E7FF] text-[#3730A3] border border-[#C7D2FE]'}">
+                    ${state.togglingStudent ? 'Menyimpan...' : (on ? 'Matikan di Siswa' : 'Aktifkan di Siswa')}
+                </button>`;
+        }
+
+        global.toggleStudentAniBotAccess = async function () {
+            if (!canManageStudentAi || state.togglingStudent) return;
+            const nextVal = !state.studentEnabled;
+            state.togglingStudent = true;
+            renderAniBotAdminBar();
+            const res = await callAniTrackAi({ mode: 'toggle_student', enabled: nextVal });
+            state.togglingStudent = false;
+            if (res && res.ok) {
+                state.studentEnabled = Boolean(res.studentEnabled);
+                showToast(state.studentEnabled
+                    ? 'AniBot AI untuk Siswa DIAKTIFKAN ✓ (kuota 15x/hari/siswa)'
+                    : 'AniBot AI untuk Siswa DINONAKTIFKAN ✓ (khusus Guru & Admin)');
+            } else {
+                showToast(res?.error || 'Gagal mengubah akses AniBot siswa.');
+            }
+            renderAniBotAdminBar();
+        };
+
         function openAniBotModal() {
             state.open = true;
             let modal = document.getElementById('anibotModal');
@@ -2820,6 +2877,8 @@
                                     class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold flex items-center justify-center cursor-pointer">✕</button>
                             </div>
                         </div>
+
+                        ${canManageStudentAi ? '<div id="anibotAdminBar" class="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2.5 shrink-0"></div>' : ''}
 
                         <div id="anibotMessages" class="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#F3F6FB]"></div>
 
@@ -2851,13 +2910,20 @@
                 });
             }
             modal.classList.remove('hidden');
+            renderAniBotAdminBar();
             renderAniBotMessages();
             renderPendingImg();
-            callAniTrackAi({ mode: 'quota' }).then((q) => {
-                if (q && q.ok && typeof q.remainingQuota === 'number') {
-                    state.quotaText = `Sisa kuota: ${q.remainingQuota}/${q.dailyLimit}`;
-                    const qEl = document.getElementById('anibotQuotaBadge');
-                    if (qEl) qEl.textContent = state.quotaText;
+            callAniTrackAi({ mode: 'status' }).then((q) => {
+                if (q && q.ok) {
+                    if (typeof q.studentEnabled === 'boolean') {
+                        state.studentEnabled = q.studentEnabled;
+                        renderAniBotAdminBar();
+                    }
+                    if (typeof q.remainingQuota === 'number') {
+                        state.quotaText = `Sisa kuota: ${q.remainingQuota}/${q.dailyLimit}`;
+                        const qEl = document.getElementById('anibotQuotaBadge');
+                        if (qEl) qEl.textContent = state.quotaText;
+                    }
                 }
             }).catch(() => {});
             setTimeout(() => { try { document.getElementById('anibotInput')?.focus(); } catch { /* ignore */ } }, 60);

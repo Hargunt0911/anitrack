@@ -118,11 +118,11 @@ Selama aplikasi Android terpasang dan izin notifikasi aktif, HP siswa otomatis m
   - **Hari-H & Telat 1–7 Hari**: 2x sehari (`06:30` & `15:00 WIB`).
   - **Telat > 7 Hari (> 1 Minggu)**: **Mode Pengingat Ketat 4x sehari** (`06:30`, `11:30`, `15:00`, `19:30 WIB`) dengan kalimat personal bervariasi tiap hari (7 variasi per waktu). **Berhenti otomatis seketika** begitu tugas dilaporkan selesai!
 
-### 3.6. AniBot AI — Asisten Mentor Animasi 24/7
-- Klik tombol bulat **`✨`** di pojok kanan bawah portal siswa (atau guru/admin) untuk membuka **AniBot AI (didukung Google Gemini)**.
+### 3.6. AniBot AI — Asisten Mentor Animasi *(Opsional sesuai Saklar Admin)*
+- Jika **Admin Jurusan mengaktifkan akses AniBot untuk Siswa**, tombol bulat **`✨ AniBot AI`** otomatis muncul di pojok kanan bawah portal siswa *(secara default nonaktif agar layar siswa tetap fokus & kuota AI diprioritaskan untuk Guru/Admin)*.
 - **Tanya Jawab Pipeline & Software**: Tanyakan cara memperbaiki rigging, timing/spacing 2D/3D, Blender, After Effects, Adobe Animate, Toon Boom, hingga penjelasan catatan revisi guru. AniBot otomatis mengenali sub-konsentrasi dan daftar tugas/revisi aktif Anda.
 - **Review Gambar / Screenshot Karya (`📷`)**: Ketuk ikon kamera **`📷`** untuk mengunggah foto/screenshot storyboard, frame animasi, model 3D, atau error software agar AniBot langsung memberi masukan teknis langkah demi langkah.
-- **Kuota Harian**: Siswa mendapat kuota **20 pertanyaan/hari** (Guru/Admin **60/hari**), otomatis reset setiap pukul `00:00 WIB`.
+- **Kuota Harian**: Saat diaktifkan, siswa mendapat kuota **15 pertanyaan/hari** (Guru/Admin **60/hari**), otomatis reset setiap pukul `00:00 WIB`.
 
 ### 3.7. Cetak Rapor PDF & Sertifikat
 - Di portal siswa, Anda dapat mengunduh/mencetak **Rapor Jurnal & Progres Project (PDF)** lengkap dengan rincian tugas, Project Update, histori revisi, dan **Skor KPI**, serta **Sertifikat Penyelesaian** jika proyek telah tuntas.
@@ -201,9 +201,10 @@ Setiap **PJ Sub-Konsentrasi** memiliki hak penuh mengatur papan tahapan produksi
 - **Export Full Backup (`.xlsx`)**: 1 klik mengunduh 1 file Excel lengkap berisi 7 sheet: *Ringkasan*, *KPI Siswa*, *Rekap Daily Task*, *Project Tracker*, *Project Update*, *Daftar Materi Ajar*, dan *Siswa & Mentor*.
 - **Sinkronisasi Google Drive**: Superadmin dapat memasang URL Web App Google Apps Script untuk backup otomatis dan penyimpanan gambar bukti/revisi ke folder Drive jurusan.
 
-### 5.6. Pengingat Pagi WA & Balas Otomatis WA
+### 5.6. Pengingat Pagi WA, Balas Otomatis WA & Saklar AniBot AI Siswa
 - **Tab `Pengingat Pagi`**: Atur jam pengiriman WA otomatis (default `07:00 WIB`), aktifkan/nonaktifkan mode **Khusus Siswa Terlambat (`waOverdueOnly`)** agar WA hemat & anti-spam (karena H-2 s/d Hari-H sudah ditangani Notifikasi HP FCM), serta edit template pesan WA dengan placeholder `{nama}`, `{daftar_tugas}`, `{project_update}`, `{pembimbing}`.
 - **Tab `Balas Otomatis`**: Kelola pesan balasan otomatis WA Bot dan uji coba langsung lewat kotak **Simulasi Live** (misal ketik `cek zahira` atau `assalamualaikum`) sebelum disebarkan ke siswa/orang tua.
+- **Saklar Akses AniBot AI Siswa**: Klik tombol bulat **`✨ AniBot AI`** di pojok kanan bawah Portal Admin — di bagian atas jendela tersedia tombol **Aktifkan / Matikan di Siswa**. Secara default berstatus **OFF (Khusus Guru & Admin)** agar layar siswa bersih dan kuota AI terjamin untuk guru.
 
 ---
 
