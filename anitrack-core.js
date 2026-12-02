@@ -1842,23 +1842,56 @@
                 </div>`;
         }).join('');
 
+        let logoJatimUrl = './logo-jatim.webp?v=20261202d';
+        let logoSmkn4Url = './logo-smkn4.webp?v=20261202d';
+        try {
+            logoJatimUrl = new URL('./logo-jatim.webp?v=20261202d', global.location.href).href;
+            logoSmkn4Url = new URL('./logo-smkn4.webp?v=20261202d', global.location.href).href;
+        } catch { /* ignore */ }
+
         return `
             <div class="report-page">
-                <div style="text-align:center;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:14px;">
-                    <div style="font-size:16px;font-weight:800;letter-spacing:0.5px;text-transform:uppercase;">LAPORAN JURNAL &amp; PROGRES PROJECT SISWA</div>
-                    <div style="font-size:11px;color:#334155;margin-top:2px;">Jurusan Animasi — SMKN 4 Malang • Sistem Monitoring AniTrack</div>
+                <!-- KOP SURAT RESMI SMKN 4 MALANG -->
+                <div class="kop-wrap">
+                    <table class="kop-table" style="width:100%;border-collapse:collapse;">
+                        <tr>
+                            <td style="width:78px;text-align:center;vertical-align:middle;padding:0 6px 0 0;">
+                                <img src="${esc(logoJatimUrl)}" alt="Logo Pemprov Jawa Timur" style="height:76px;width:auto;max-width:72px;object-fit:contain;display:block;margin:0 auto;" />
+                            </td>
+                            <td style="text-align:center;vertical-align:middle;font-family:'Times New Roman',Georgia,serif;color:#000000;line-height:1.22;">
+                                <div style="font-size:11.5pt;font-weight:700;letter-spacing:0.4px;">PEMERINTAH PROVINSI JAWA TIMUR</div>
+                                <div style="font-size:12pt;font-weight:700;letter-spacing:0.6px;">DINAS PENDIDIKAN</div>
+                                <div style="font-size:15pt;font-weight:900;letter-spacing:0.8px;margin:1px 0;">SMK NEGERI 4 MALANG</div>
+                                <div style="font-size:10pt;font-weight:700;letter-spacing:0.5px;color:#1e293b;">PROGRAM KEAHLIAN ANIMASI</div>
+                                <div style="font-size:8.5pt;font-weight:400;margin-top:2px;">Jl. Tanimbar No. 22, Kasin, Kec. Klojen, Kota Malang, Jawa Timur 65117</div>
+                                <div style="font-size:8pt;font-weight:400;">Telp. (0341) 353798 &bull; Website: www.smkn4malang.sch.id &bull; Email: mail@smkn4malang.sch.id</div>
+                            </td>
+                            <td style="width:78px;text-align:center;vertical-align:middle;padding:0 0 0 6px;">
+                                <img src="${esc(logoSmkn4Url)}" alt="Logo SMK Negeri 4 Malang" style="height:76px;width:auto;max-width:72px;object-fit:contain;display:block;margin:0 auto;" />
+                            </td>
+                        </tr>
+                    </table>
+                    <div style="border-bottom:3px solid #000000;margin-top:7px;"></div>
+                    <div style="border-bottom:1px solid #000000;margin-top:2px;"></div>
                 </div>
 
-                <div style="display:flex;justify-content:space-between;gap:16px;margin-bottom:14px;font-size:11px;">
-                    <div style="line-height:1.6;">
-                        <div><strong>Nama Siswa:</strong> ${esc(student.full_name)}</div>
-                        <div><strong>Kelas / Username:</strong> ${esc(student.class_name || '-')} / @${esc(student.username || '-')}</div>
-                        <div><strong>Sub-Konsentrasi:</strong> ${esc(student.sub_concentration || 'Belum diatur')}</div>
-                        <div><strong>No. WhatsApp:</strong> ${esc(formatWhatsappDisplay(student.whatsapp_number) || '-')}</div>
-                        <div><strong>Guru Pembimbing:</strong> ${esc(mentor?.full_name || 'Belum di-plot')}</div>
-                    </div>
-                    <div style="border:1px solid #94a3b8;border-radius:8px;padding:10px 14px;background:#f8fafc;min-width:205px;line-height:1.7;">
-                        <div style="font-weight:800;color:${kpiFg};background:${kpiBg};padding:3px 8px;border-radius:6px;margin-bottom:5px;border:1px solid #cbd5e1;">Skor KPI: ${kpi.finalScore}/100 (Grade ${kpi.grade})</div>
+                <!-- JUDUL DOKUMEN -->
+                <div style="text-align:center;margin:12px 0 13px;">
+                    <div style="font-size:12.5pt;font-weight:800;letter-spacing:0.5px;text-transform:uppercase;text-decoration:underline;text-underline-offset:3px;color:#0f172a;">LAPORAN PROGRES PROJECT &amp; KPI SISWA</div>
+                    <div style="font-size:9.5px;color:#475569;margin-top:3px;">Sistem Monitoring Produksi &amp; Pembelajaran AniTrack &bull; Tanggal Cetak: ${esc(todayId)}</div>
+                </div>
+
+                <!-- IDENTITAS SISWA & RINGKASAN CAPAIAN -->
+                <div style="display:flex;justify-content:space-between;align-items:stretch;gap:14px;margin-bottom:12px;font-size:10.5px;">
+                    <table style="flex:1;border-collapse:collapse;line-height:1.55;">
+                        <tr><td style="width:118px;font-weight:700;padding:1.5px 0;vertical-align:top;">Nama Siswa</td><td style="width:10px;vertical-align:top;">:</td><td style="font-weight:700;color:#0f172a;">${esc(student.full_name)}</td></tr>
+                        <tr><td style="font-weight:700;padding:1.5px 0;vertical-align:top;">Kelas / Akun</td><td style="vertical-align:top;">:</td><td>${esc(student.class_name || '-')} / @${esc(student.username || '-')}</td></tr>
+                        <tr><td style="font-weight:700;padding:1.5px 0;vertical-align:top;">Sub-Konsentrasi</td><td style="vertical-align:top;">:</td><td>${esc(student.sub_concentration || 'Belum diatur')}</td></tr>
+                        <tr><td style="font-weight:700;padding:1.5px 0;vertical-align:top;">No. WhatsApp</td><td style="vertical-align:top;">:</td><td>${esc(formatWhatsappDisplay(student.whatsapp_number) || '-')}</td></tr>
+                        <tr><td style="font-weight:700;padding:1.5px 0;vertical-align:top;">Guru Pembimbing</td><td style="vertical-align:top;">:</td><td>${esc(mentor?.full_name || 'Belum di-plot')}</td></tr>
+                    </table>
+                    <div style="border:1px solid #94a3b8;border-radius:8px;padding:8px 12px;background:#f8fafc;min-width:205px;line-height:1.65;">
+                        <div style="font-weight:800;color:${kpiFg};background:${kpiBg};padding:3px 8px;border-radius:6px;margin-bottom:4px;border:1px solid #cbd5e1;text-align:center;">Skor KPI: ${kpi.finalScore}/100 (Predikat ${kpi.grade})</div>
                         <div style="font-weight:700;color:#15803d;">Tugas Tuntas: ${stats.accCount}/${stats.eligibleCount} (${pct}%)</div>
                         <div style="font-weight:700;color:#a16207;">Lencana Emas: ${stats.goldCount}</div>
                         <div style="font-weight:700;color:#be123c;">Poin Masalah: ${stats.totalIssues}</div>
@@ -1868,8 +1901,8 @@
 
                 <div style="margin-bottom:12px;padding:8px 10px;border:1px solid #94a3b8;border-radius:8px;background:#f8fafc;">
                     <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;font-weight:800;margin-bottom:6px;">
-                        <span>Rincian Indikator KPI Siswa (Target KKM ≥ ${kpiCfg.targetScore})</span>
-                        <span style="color:${kpiFg};">${kpi.meetsTarget ? '✓ Capai Target' : '⚠ Perlu Pembinaan'} • ${esc(kpi.gradeLabel)}</span>
+                        <span>Rincian Indikator KPI Siswa (Target KKM &ge; ${kpiCfg.targetScore})</span>
+                        <span style="color:${kpiFg};">${kpi.meetsTarget ? '&#10003; Capai Target' : '&#9888; Perlu Pembinaan'} &bull; ${esc(kpi.gradeLabel)}</span>
                     </div>
                     <table style="width:100%;border-collapse:collapse;font-size:9.5px;text-align:center;">
                         <thead>
@@ -1898,25 +1931,25 @@
                     ${ckGroupsHtml}
                 </div>
 
-                <div style="font-size:12px;font-weight:800;margin-bottom:6px;">Rincian Tugas Project &amp; Histori Revisi:</div>
-                <table style="width:100%;border-collapse:collapse;font-size:10.5px;margin-bottom:24px;">
+                <div style="font-size:11.5px;font-weight:800;margin-bottom:6px;">Rincian Tugas Project &amp; Histori Revisi:</div>
+                <table style="width:100%;border-collapse:collapse;font-size:10px;margin-bottom:20px;">
                     <thead>
                         <tr style="background:#e2e8f0;">
-                            <th style="border:1px solid #94a3b8;padding:6px;width:30px;">No</th>
+                            <th style="border:1px solid #94a3b8;padding:6px;width:28px;">No</th>
                             <th style="border:1px solid #94a3b8;padding:6px;text-align:left;">Nama Tugas &amp; Deadline</th>
-                            <th style="border:1px solid #94a3b8;padding:6px;width:130px;">Status</th>
+                            <th style="border:1px solid #94a3b8;padding:6px;width:128px;">Status</th>
                             <th style="border:1px solid #94a3b8;padding:6px;text-align:left;width:230px;">Catatan / Histori Revisi</th>
                         </tr>
                     </thead>
                     <tbody>${taskRowsHtml}</tbody>
                 </table>
 
-                <div style="display:flex;justify-content:space-between;margin-top:26px;padding:0 24px;font-size:11px;text-align:center;">
+                <div class="sig-block" style="display:flex;justify-content:space-between;margin-top:22px;padding:0 26px;font-size:10.5px;text-align:center;page-break-inside:avoid;break-inside:avoid;">
                     <div>
                         <div>Mengetahui,</div>
                         <div>Orang Tua / Wali Siswa</div>
                         <div style="height:56px;"></div>
-                        <div style="border-bottom:1px solid #0f172a;width:160px;margin:0 auto;"></div>
+                        <div style="border-bottom:1px solid #0f172a;width:170px;margin:0 auto;"></div>
                     </div>
                     <div>
                         <div>Malang, ${esc(todayId)}</div>
@@ -1925,10 +1958,15 @@
                         <div style="font-weight:700;text-decoration:underline;">${esc(mentor?.full_name || '________________________')}</div>
                     </div>
                 </div>
+
+                <div style="margin-top:18px;padding-top:6px;border-top:1px dashed #cbd5e1;font-size:8.5px;color:#64748b;display:flex;justify-content:space-between;">
+                    <span>Dokumen Resmi Program Keahlian Animasi &mdash; SMK Negeri 4 Malang</span>
+                    <span>Dicetak melalui Sistem Monitoring AniTrack</span>
+                </div>
             </div>`;
     }
 
-    function printStudentsReportPdf(studentsArray = [], ctx = {}, titleLabel = 'Laporan Rapor Jurnal Siswa — AniTrack') {
+    function printStudentsReportPdf(studentsArray = [], ctx = {}, titleLabel = 'Laporan Rapor Jurnal Siswa — SMKN 4 Malang') {
         if (!studentsArray || !studentsArray.length) {
             showToast('Tidak ada data siswa untuk dicetak.');
             return;
@@ -1936,15 +1974,33 @@
         const pagesHtml = studentsArray.map((s) => buildStudentReportPrintHtml(s, ctx)).join('');
         const fullDoc = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>${esc(titleLabel)}</title>
             <style>
-                body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 0; padding: 16px; background: #fff; }
-                .report-page { page-break-after: always; padding: 8px 4px; }
+                @page { size: A4 portrait; margin: 12mm 14mm; }
+                body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 0; padding: 14px; background: #fff; }
+                .report-page { page-break-after: always; padding: 4px 2px; }
                 .report-page:last-child { page-break-after: auto; }
+                .kop-wrap { page-break-inside: avoid; break-inside: avoid; }
                 @media print {
                     body { padding: 0; }
                     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
                 }
             </style>
-        </head><body>${pagesHtml}<script>window.onload = function(){ setTimeout(function(){ window.print(); }, 350); };<\/script></body></html>`;
+        </head><body>${pagesHtml}<script>
+            (function(){
+                var printed = false;
+                function goPrint(){ if (printed) return; printed = true; window.print(); }
+                window.onload = function(){
+                    var imgs = Array.prototype.slice.call(document.images || []);
+                    if (!imgs.length) { setTimeout(goPrint, 250); return; }
+                    var left = imgs.length;
+                    function done(){ left -= 1; if (left <= 0) setTimeout(goPrint, 200); }
+                    imgs.forEach(function(im){
+                        if (im.complete) { done(); }
+                        else { im.addEventListener('load', done); im.addEventListener('error', done); }
+                    });
+                    setTimeout(goPrint, 1800);
+                };
+            })();
+        <\/script></body></html>`;
 
         const win = window.open('', '_blank');
         if (!win) {
