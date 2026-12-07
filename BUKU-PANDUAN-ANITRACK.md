@@ -247,8 +247,8 @@ WA Bot dijalankan di PC Kantor/Lab Jurusan (folder `wa-bot/`) menggunakan WhatsA
 
 ## 8. Tanya Jawab & Solusi Cepat (FAQ)
 
-- **T: Siswa lupa password login, bagaimana solusinya?**  
-  **J:** Hubungi Superadmin Jurusan. Di tab *Plotting → Kelola Akun*, Superadmin dapat langsung mengedit akun siswa dan mengisi password baru (otomatis terenkripsi aman).
+- **T: Siswa/Guru lupa password login, bagaimana solusinya?**  
+  **J:** Klik tombol **Lupa password?** di halaman Login (`index.html`). Tersedia 2 jalur: **(1) OTP WhatsApp Otomatis** (masukkan username & nomor WA terdaftar → terima kode OTP 6 digit di WA saat WA Bot aktif → langsung ganti password sendiri), atau **(2) Minta Reset ke Admin (24/7)** (ajukan password baru → notifikasi push instan langsung masuk ke HP Superadmin → Superadmin cukup 1 klik **Setujui** di Portal Admin).
 - **T: Notifikasi HP Android tidak berbunyi saat aplikasi ditutup?**  
   **J:** Pastikan (1) siswa sudah menginstal APK Android resmi versi terbaru, (2) izin Notifikasi AniTrack di Setelan HP sudah **Aktif**, dan (3) sudah login 1x lalu klik **🔔 Tes Notifikasi HP** di menu *Akun Saya* untuk memastikan status *"Push FCM terkirim"*.
 - **T: Apakah siswa harus instal ulang APK tiap kali ada fitur baru?**  

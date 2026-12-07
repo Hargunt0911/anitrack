@@ -86,9 +86,15 @@
                     </div>
 
                     <div>
-                        <label for="loginPassword" class="block text-xs font-semibold text-slate-600 mb-1.5">
-                            Password
-                        </label>
+                        <div class="flex items-center justify-between gap-2 mb-1.5">
+                            <label for="loginPassword" class="block text-xs font-semibold text-slate-600">
+                                Password
+                            </label>
+                            <button type="button" onclick="openForgotPwdModal()"
+                                class="text-[11.5px] font-bold text-[#0082E6] hover:text-[#0066CC] hover:underline cursor-pointer">
+                                Lupa password?
+                            </button>
+                        </div>
                         <div class="relative flex items-center">
                             <svg class="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
@@ -137,7 +143,9 @@
                         </a>
                     </div>
                     <div class="space-y-1">
-                        <div class="text-[11px] text-slate-500">Lupa username atau password? Hubungi <strong>Admin / Guru Pembimbing</strong>.</div>
+                        <div class="text-[11px] text-slate-500">
+                            Lupa password? <button type="button" onclick="openForgotPwdModal()" class="font-bold text-[#0082E6] hover:underline cursor-pointer">Reset lewat WA / Admin di sini</button>.
+                        </div>
                         <div class="text-[10.5px] text-slate-400">Sistem Monitoring Project &amp; Daily Task • Jurusan Animasi</div>
                     </div>
                 </div>
@@ -145,7 +153,118 @@
         </div>
     </section>
 
-    <script src="./anitrack-core.js?v=20261202e"></script>
+    <!-- MODAL LUPA PASSWORD (HYBRID: OTP WA BOT + MINTA RESET KE ADMIN) -->
+    <div id="forgotPwdModal" role="dialog" aria-modal="true" aria-labelledby="forgotPwdTitle"
+        class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        onclick="if (event.target === this) closeForgotPwdModal()">
+        <div class="bg-white border border-[#E2E8F0] rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 border-b border-[#EDF1F7] bg-[#F7FAFF] flex items-start justify-between gap-3 shrink-0">
+                <div class="min-w-0">
+                    <div id="forgotPwdTitle" class="text-base font-extrabold text-[#1E293B]">🔑 Reset / Lupa Password</div>
+                    <div id="fpBotStatusBadge" class="text-[11px] text-slate-500 mt-0.5">Memeriksa status WA Bot...</div>
+                </div>
+                <button type="button" onclick="closeForgotPwdModal()" aria-label="Tutup"
+                    class="w-8 h-8 rounded-xl bg-white border border-[#E2E8F0] hover:bg-slate-100 text-slate-500 font-bold text-sm flex items-center justify-center shrink-0 cursor-pointer">✕</button>
+            </div>
+
+            <div class="px-5 pt-3.5 shrink-0">
+                <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F1F5F9]">
+                    <button id="fpTabOtp" type="button" onclick="switchForgotPwdTab('otp')"
+                        class="py-2 px-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-white text-[#0082E6] shadow-xs">
+                        💬 OTP WhatsApp
+                    </button>
+                    <button id="fpTabAdmin" type="button" onclick="switchForgotPwdTab('admin')"
+                        class="py-2 px-2.5 rounded-lg text-xs font-bold transition cursor-pointer text-slate-500 hover:text-slate-700">
+                        🛡️ Minta Admin (24/7)
+                    </button>
+                </div>
+            </div>
+
+            <div class="p-5 overflow-y-auto space-y-3.5">
+                <div id="fpFeedback" class="hidden text-xs font-semibold rounded-xl px-3.5 py-2.5 leading-relaxed"></div>
+
+                <!-- TAB 1: OTP WHATSAPP OTOMATIS -->
+                <div id="fpPaneOtp" class="space-y-3">
+                    <form id="fpOtpReqForm" class="space-y-3">
+                        <p class="text-xs text-slate-500 leading-relaxed">
+                            Masukkan <strong>Username</strong> &amp; <strong>Nomor WhatsApp terdaftar</strong>. Kode OTP 6 digit akan otomatis dikirim ke WA Anda.
+                        </p>
+                        <div>
+                            <label for="fpOtpUsername" class="block text-xs font-semibold text-slate-600 mb-1">Username</label>
+                            <input id="fpOtpUsername" type="text" required autocomplete="username" placeholder="Contoh: ahmad.fauzi"
+                                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] text-sm text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                        </div>
+                        <div>
+                            <label for="fpOtpWa" class="block text-xs font-semibold text-slate-600 mb-1">Nomor WhatsApp Terdaftar</label>
+                            <input id="fpOtpWa" type="tel" required placeholder="Contoh: 081234567890"
+                                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] text-sm text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                        </div>
+                        <button id="fpOtpReqBtn" type="submit"
+                            class="w-full py-2.5 px-4 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs sm:text-sm font-extrabold transition cursor-pointer">
+                            💬 Kirim Kode OTP ke WhatsApp
+                        </button>
+                    </form>
+
+                    <form id="fpOtpVerifyForm" class="hidden space-y-3 pt-1">
+                        <div id="fpOtpSentHint" class="text-xs bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] rounded-xl px-3.5 py-2.5 leading-relaxed"></div>
+                        <div>
+                            <label for="fpOtpCode" class="block text-xs font-semibold text-slate-600 mb-1">Kode OTP (6 Digit dari WhatsApp)</label>
+                            <input id="fpOtpCode" type="text" inputmode="numeric" maxlength="6" required placeholder="123456"
+                                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] text-center font-mono text-lg font-extrabold tracking-[0.35em] text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                        </div>
+                        <div>
+                            <label for="fpOtpNewPass" class="block text-xs font-semibold text-slate-600 mb-1">Password Baru (min. 4 karakter)</label>
+                            <input id="fpOtpNewPass" type="password" minlength="4" maxlength="64" required placeholder="Masukkan password baru"
+                                class="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] text-sm text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                        </div>
+                        <button id="fpOtpVerifyBtn" type="submit"
+                            class="w-full py-2.5 px-4 rounded-xl bg-[#0095FF] hover:bg-[#0082E6] text-white text-xs sm:text-sm font-extrabold shadow-blueGlow transition cursor-pointer">
+                            ✅ Verifikasi OTP &amp; Simpan Password Baru
+                        </button>
+                        <div class="flex items-center justify-between text-[11px] pt-1">
+                            <button type="button" onclick="resetOtpStep()" class="font-bold text-slate-500 hover:text-slate-700 cursor-pointer">← Ubah data / Kirim ulang</button>
+                            <button type="button" onclick="switchForgotPwdTab('admin')" class="font-bold text-[#0082E6] hover:underline cursor-pointer">OTP belum masuk? Minta Admin →</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- TAB 2: MINTA PERSETUJUAN ADMIN (24/7 + PUSH NOTIF HP SUPERADMIN) -->
+                <form id="fpAdminForm" class="hidden space-y-3">
+                    <p class="text-xs text-slate-500 leading-relaxed">
+                        Cocok jika <strong>WA Bot sedang offline</strong> atau <strong>nomor WA belum terdaftar</strong>. Notifikasi langsung masuk ke HP Superadmin untuk disetujui 1-klik.
+                    </p>
+                    <div>
+                        <label for="fpAdminUsername" class="block text-xs font-semibold text-slate-600 mb-1">Username Akun Anda</label>
+                        <input id="fpAdminUsername" type="text" required autocomplete="username" placeholder="Contoh: ahmad.fauzi"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] text-sm text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                    </div>
+                    <div>
+                        <label for="fpAdminWaLast4" class="block text-xs font-semibold text-slate-600 mb-1">
+                            4 Digit Terakhir No. WA Terdaftar <span class="text-slate-400 font-normal">(kosongkan jika WA belum terdaftar)</span>
+                        </label>
+                        <input id="fpAdminWaLast4" type="text" inputmode="numeric" maxlength="4" placeholder="Contoh: 9623"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] text-sm font-mono text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                    </div>
+                    <div>
+                        <label for="fpAdminNewPass" class="block text-xs font-semibold text-slate-600 mb-1">Password Baru yang Diinginkan</label>
+                        <input id="fpAdminNewPass" type="password" minlength="4" maxlength="64" required placeholder="Min. 4 karakter (otomatis terenkripsi)"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] text-sm text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                    </div>
+                    <div>
+                        <label for="fpAdminNote" class="block text-xs font-semibold text-slate-600 mb-1">Catatan Singkat <span class="text-slate-400 font-normal">(opsional, misal: Kelas / Nama Guru)</span></label>
+                        <input id="fpAdminNote" type="text" maxlength="160" placeholder="Contoh: Saya kelas X ANI A, lupa password"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] text-sm text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                    </div>
+                    <button id="fpAdminBtn" type="submit"
+                        class="w-full py-2.5 px-4 rounded-xl bg-[#0095FF] hover:bg-[#0082E6] text-white text-xs sm:text-sm font-extrabold shadow-blueGlow transition cursor-pointer">
+                        🛡️ Kirim Permintaan Reset ke Superadmin
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="./anitrack-core.js?v=20261207a"></script>
     <script>
         (function () {
             const { supabase, getUser, setUser, setSessionToken, redirectToRole, loadAdminRoleIds } = window.AniTrack;
@@ -222,6 +341,186 @@
                 data.is_operational_admin = data.role !== 'superadmin' && adminIds.includes(data.id);
                 setUser(data);
                 redirectToRole(data);
+            });
+
+            // ==================== FITUR LUPA PASSWORD (HYBRID: OTP WA BOT + ADMIN APPROVAL) ====================
+            const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.AniTrack;
+            let fpState = { tab: 'otp', requestId: '', username: '', waBotOnline: false };
+
+            async function callPwdReset(body) {
+                try {
+                    const res = await fetch(`${SUPABASE_URL}/functions/v1/password-reset`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            apikey: SUPABASE_ANON_KEY
+                        },
+                        body: JSON.stringify(body || {})
+                    });
+                    return await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+                } catch (err) {
+                    return { ok: false, error: err?.message || 'Gagal terhubung ke server. Periksa koneksi internet.' };
+                }
+            }
+
+            function showFpFeedback(msg, isOk) {
+                const el = document.getElementById('fpFeedback');
+                if (!el) return;
+                if (!msg) { el.classList.add('hidden'); return; }
+                el.className = isOk
+                    ? 'text-xs font-semibold rounded-xl px-3.5 py-2.5 leading-relaxed bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D]'
+                    : 'text-xs font-semibold rounded-xl px-3.5 py-2.5 leading-relaxed bg-[#FFF1F5] border border-[#FECDD6] text-[#BE123C]';
+                el.textContent = msg;
+                el.classList.remove('hidden');
+            }
+
+            window.switchForgotPwdTab = function (tab) {
+                fpState.tab = tab === 'admin' ? 'admin' : 'otp';
+                const isOtp = fpState.tab === 'otp';
+                const tOtp = document.getElementById('fpTabOtp');
+                const tAdm = document.getElementById('fpTabAdmin');
+                document.getElementById('fpPaneOtp').classList.toggle('hidden', !isOtp);
+                document.getElementById('fpAdminForm').classList.toggle('hidden', isOtp);
+                tOtp.className = isOtp
+                    ? 'py-2 px-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-white text-[#0082E6] shadow-xs'
+                    : 'py-2 px-2.5 rounded-lg text-xs font-bold transition cursor-pointer text-slate-500 hover:text-slate-700';
+                tAdm.className = !isOtp
+                    ? 'py-2 px-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-white text-[#0082E6] shadow-xs'
+                    : 'py-2 px-2.5 rounded-lg text-xs font-bold transition cursor-pointer text-slate-500 hover:text-slate-700';
+                showFpFeedback('');
+            };
+
+            window.resetOtpStep = function () {
+                fpState.requestId = '';
+                document.getElementById('fpOtpReqForm').classList.remove('hidden');
+                document.getElementById('fpOtpVerifyForm').classList.add('hidden');
+                showFpFeedback('');
+            };
+
+            window.openForgotPwdModal = function () {
+                const typedUser = (document.getElementById('loginUsername')?.value || '').trim();
+                if (typedUser) {
+                    const u1 = document.getElementById('fpOtpUsername');
+                    const u2 = document.getElementById('fpAdminUsername');
+                    if (u1 && !u1.value) u1.value = typedUser;
+                    if (u2 && !u2.value) u2.value = typedUser;
+                }
+                showFpFeedback('');
+                document.getElementById('forgotPwdModal').classList.remove('hidden');
+                const badge = document.getElementById('fpBotStatusBadge');
+                if (badge) badge.textContent = 'Memeriksa status WA Bot...';
+                callPwdReset({ action: 'bot_status' }).then((res) => {
+                    fpState.waBotOnline = Boolean(res?.waBotOnline);
+                    if (badge) {
+                        badge.innerHTML = fpState.waBotOnline
+                            ? '<span class="text-emerald-600 font-bold">● WA Bot Online</span> — OTP otomatis siap dikirim ke WhatsApp'
+                            : '<span class="text-amber-600 font-bold">○ WA Bot sedang offline</span> — gunakan tab <strong>Minta Admin (24/7)</strong>';
+                    }
+                    if (!fpState.waBotOnline && !fpState.requestId) {
+                        window.switchForgotPwdTab('admin');
+                    } else {
+                        window.switchForgotPwdTab('otp');
+                    }
+                });
+            };
+
+            window.closeForgotPwdModal = function () {
+                document.getElementById('forgotPwdModal').classList.add('hidden');
+            };
+
+            document.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Escape') window.closeForgotPwdModal();
+            });
+
+            document.getElementById('fpOtpReqForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                showFpFeedback('');
+                const btn = document.getElementById('fpOtpReqBtn');
+                const u = document.getElementById('fpOtpUsername').value.trim().toLowerCase();
+                const wa = document.getElementById('fpOtpWa').value.trim();
+                btn.disabled = true;
+                btn.textContent = 'Membuat & mengirim OTP...';
+                const res = await callPwdReset({ action: 'request_otp', username: u, whatsapp_number: wa });
+                btn.disabled = false;
+                btn.textContent = '💬 Kirim Kode OTP ke WhatsApp';
+                if (!res?.ok) {
+                    showFpFeedback(res?.error || 'Gagal mengirim OTP.', false);
+                    if (res?.noWhatsapp) {
+                        const u2 = document.getElementById('fpAdminUsername');
+                        if (u2) u2.value = u;
+                    }
+                    return;
+                }
+                fpState.requestId = res.requestId;
+                fpState.username = u;
+                document.getElementById('fpOtpReqForm').classList.add('hidden');
+                document.getElementById('fpOtpVerifyForm').classList.remove('hidden');
+                const hint = document.getElementById('fpOtpSentHint');
+                hint.innerHTML = res.waBotOnline
+                    ? `✅ Kode OTP 6 digit sedang dikirim ke WhatsApp <strong>${res.maskedWa}</strong> (berlaku 10 menit). Cek pesan WA Anda lalu masukkan di bawah.`
+                    : `⏳ Kode OTP dibuat untuk <strong>${res.maskedWa}</strong>, namun <strong>WA Bot sedang offline</strong>. Jika OTP tidak masuk dalam 1 menit, klik <strong>Minta Admin →</strong> di bawah.`;
+                document.getElementById('fpOtpCode').value = '';
+                document.getElementById('fpOtpNewPass').value = '';
+                document.getElementById('fpOtpCode').focus();
+            });
+
+            document.getElementById('fpOtpVerifyForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                showFpFeedback('');
+                const btn = document.getElementById('fpOtpVerifyBtn');
+                const otp = document.getElementById('fpOtpCode').value.trim();
+                const pwd = document.getElementById('fpOtpNewPass').value.trim();
+                btn.disabled = true;
+                btn.textContent = 'Memverifikasi OTP...';
+                const res = await callPwdReset({
+                    action: 'verify_otp',
+                    request_id: fpState.requestId,
+                    username: fpState.username,
+                    otp_code: otp,
+                    new_password: pwd
+                });
+                btn.disabled = false;
+                btn.textContent = '✅ Verifikasi OTP & Simpan Password Baru';
+                if (!res?.ok) {
+                    showFpFeedback(res?.error || 'Verifikasi OTP gagal.', false);
+                    return;
+                }
+                showFpFeedback('✅ ' + (res.message || 'Password berhasil diubah! Silakan login.'), true);
+                document.getElementById('loginUsername').value = fpState.username;
+                document.getElementById('loginPassword').value = '';
+                window.resetOtpStep();
+                setTimeout(() => {
+                    window.closeForgotPwdModal();
+                    document.getElementById('loginPassword')?.focus();
+                }, 1400);
+            });
+
+            document.getElementById('fpAdminForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                showFpFeedback('');
+                const btn = document.getElementById('fpAdminBtn');
+                const u = document.getElementById('fpAdminUsername').value.trim().toLowerCase();
+                const last4 = document.getElementById('fpAdminWaLast4').value.trim();
+                const pwd = document.getElementById('fpAdminNewPass').value.trim();
+                const note = document.getElementById('fpAdminNote').value.trim();
+                btn.disabled = true;
+                btn.textContent = 'Mengirim permintaan ke Superadmin...';
+                const res = await callPwdReset({
+                    action: 'request_admin',
+                    username: u,
+                    whatsapp_last4: last4,
+                    new_password: pwd,
+                    note
+                });
+                btn.disabled = false;
+                btn.textContent = '🛡️ Kirim Permintaan Reset ke Superadmin';
+                if (!res?.ok) {
+                    showFpFeedback(res?.error || 'Gagal mengirim permintaan.', false);
+                    return;
+                }
+                showFpFeedback('✅ ' + (res.message || 'Permintaan terkirim ke Superadmin!'), true);
+                document.getElementById('fpAdminNewPass').value = '';
+                document.getElementById('fpAdminNote').value = '';
             });
         })();
     </script>

@@ -11659,11 +11659,166 @@
             copyTextToClipboard(lastKpiAiSummaryText, 'Ringkasan evaluasi AI disalin ✓');
         };
 
+        // ==================== PANEL PERSETUJUAN RESET PASSWORD (KHUSUS SUPERADMIN) ====================
+        let pendingPwdResetsCache = [];
+        let lastApprovedPwdUser = null;
+
+        async function callPasswordResetAdmin(body) {
+            try {
+                const tok = getSessionToken();
+                if (!tok) return { ok: false, error: 'Sesi login tidak ditemukan.' };
+                const res = await fetch(`${SUPABASE_URL}/functions/v1/password-reset`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        apikey: SUPABASE_ANON_KEY,
+                        'x-anitrack-session': tok
+                    },
+                    body: JSON.stringify(body || {})
+                });
+                return await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+            } catch (err) {
+                return { ok: false, error: err?.message || 'Gagal terhubung ke server.' };
+            }
+        }
+
+        function renderPendingPasswordResetsBanner() {
+            const existing = document.getElementById('adminPasswordResetBanner');
+            if (!isTrueSuperadmin(currentUser)) {
+                if (existing) existing.remove();
+                return;
+            }
+            const items = pendingPwdResetsCache || [];
+            if (!items.length && !lastApprovedPwdUser) {
+                if (existing) existing.remove();
+                return;
+            }
+            let wrap = existing;
+            if (!wrap) {
+                wrap = document.createElement('div');
+                wrap.id = 'adminPasswordResetBanner';
+                wrap.className = 'mb-4 rounded-2xl border border-[#FCD34D] bg-[#FFFBEB] p-3.5 sm:p-4 shadow-xs space-y-2.5';
+                const mainEl = document.querySelector('main');
+                if (mainEl) mainEl.prepend(wrap);
+                else return;
+            }
+
+            const approvedHtml = lastApprovedPwdUser ? (() => {
+                const u = lastApprovedPwdUser;
+                const msg = `Halo ${u.full_name}, permintaan reset password akun AniTrack (@${u.username}) Anda sudah disetujui Admin ✅. Silakan login kembali dengan password baru Anda di https://anitrack.republikanimasi.my.id`;
+                const waUrl = u.whatsapp_number ? getWhatsappUrl(u.whatsapp_number, msg) : '';
+                return `
+                    <div class="rounded-xl bg-[#F0FDF4] border border-[#86EFAC] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span class="text-[#166534] font-bold">✅ Password <strong>${esc(u.full_name)}</strong> (@${esc(u.username)}) sudah aktif!</span>
+                        <div class="flex items-center gap-1.5">
+                            ${waUrl ? `<a href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] font-extrabold">💬 Kabari via WA</a>` : ''}
+                            <button type="button" onclick="dismissLastApprovedPwdNotice()" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-500 text-[11px] font-bold cursor-pointer">Tutup</button>
+                        </div>
+                    </div>`;
+            })() : '';
+
+            wrap.innerHTML = `
+                ${approvedHtml}
+                ${items.length ? `
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="text-xs sm:text-sm font-extrabold text-[#92400E] flex items-center gap-1.5">
+                            <span>🔑</span>
+                            <span>Permintaan Reset Password (${items.length} menunggu persetujuan)</span>
+                        </div>
+                        <button type="button" onclick="loadPendingPasswordResets()" class="text-[11px] font-bold text-[#B45309] hover:underline cursor-pointer">↻ Muat Ulang</button>
+                    </div>
+                    <div class="space-y-2">
+                        ${items.map((it) => {
+                            const roleTxt = it.role === 'student' ? 'Siswa' : (it.role === 'mentor' ? 'Guru' : 'Admin');
+                            return `
+                                <div class="rounded-xl bg-white border border-[#FDE68A] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                    <div class="min-w-0 text-xs space-y-0.5">
+                                        <div class="font-extrabold text-[#1E293B]">
+                                            ${esc(it.full_name)} <span class="font-mono text-[#0082E6]">@${esc(it.username)}</span>
+                                            <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">${esc(roleTxt)}</span>
+                                        </div>
+                                        <div class="text-[11px] text-slate-500">
+                                            Diajukan: ${esc(formatDateTime(it.created_at))}${it.whatsapp_number ? ` • WA: ${esc(formatWhatsappDisplay(it.whatsapp_number))}` : ' • WA belum terdaftar'}
+                                        </div>
+                                        ${it.requester_note ? `<div class="text-[11px] text-slate-600 italic">"${esc(it.requester_note)}"</div>` : ''}
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                                        <button type="button" onclick="resolvePasswordResetReq('${esc(it.id)}', 'approve', this)"
+                                            class="px-3 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] font-extrabold transition cursor-pointer">
+                                            ✅ Setujui Password Baru
+                                        </button>
+                                        <button type="button" onclick="resolvePasswordResetReq('${esc(it.id)}', 'approve_manual', this)"
+                                            class="px-2.5 py-1.5 rounded-lg bg-[#EAF4FF] hover:bg-[#DCEBFF] text-[#0082E6] text-[11px] font-bold transition cursor-pointer">
+                                            ✏️ Set Manual
+                                        </button>
+                                        <button type="button" onclick="resolvePasswordResetReq('${esc(it.id)}', 'reject', this)"
+                                            class="px-2.5 py-1.5 rounded-lg bg-[#FFF1F5] hover:bg-[#FFE4EC] text-[#BE123C] text-[11px] font-bold transition cursor-pointer">
+                                            ✕ Tolak
+                                        </button>
+                                    </div>
+                                </div>`;
+                        }).join('')}
+                    </div>` : ''}`;
+        }
+
+        global.dismissLastApprovedPwdNotice = function () {
+            lastApprovedPwdUser = null;
+            renderPendingPasswordResetsBanner();
+        };
+
+        async function loadPendingPasswordResets() {
+            if (!isTrueSuperadmin(currentUser)) return;
+            const res = await callPasswordResetAdmin({ action: 'list_pending' });
+            if (res && res.ok) {
+                pendingPwdResetsCache = Array.isArray(res.items) ? res.items : [];
+                renderPendingPasswordResetsBanner();
+            }
+        }
+        global.loadPendingPasswordResets = loadPendingPasswordResets;
+
+        global.resolvePasswordResetReq = async function (reqId, mode, btn) {
+            if (!isTrueSuperadmin(currentUser)) return;
+            let decision = mode === 'reject' ? 'reject' : 'approve';
+            let overridePwd = '';
+            if (mode === 'approve_manual') {
+                const typed = prompt('Masukkan password baru manual (minimal 4 karakter):');
+                if (typed === null) return;
+                overridePwd = String(typed).trim();
+                if (overridePwd.length < 4) {
+                    showToast('Password minimal 4 karakter.');
+                    return;
+                }
+            } else if (mode === 'reject') {
+                if (!confirm('Tolak permintaan reset password ini?')) return;
+            }
+
+            const prevTxt = btn ? btn.textContent : '';
+            if (btn) { btn.disabled = true; btn.textContent = 'Memproses...'; }
+            const res = await callPasswordResetAdmin({
+                action: 'resolve_admin',
+                request_id: reqId,
+                decision,
+                override_password: overridePwd || undefined
+            });
+            if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+            if (!res || !res.ok) {
+                showToast(res?.error || 'Gagal memproses permintaan reset password.');
+                return;
+            }
+            if (decision === 'approve' && res.user) {
+                lastApprovedPwdUser = res.user;
+                showToast(`Password @${res.user.username} berhasil direset ✓`);
+            } else {
+                showToast('Permintaan reset password ditolak.');
+            }
+            await loadPendingPasswordResets();
+        };
+
         global.refreshAllData = async function (opts = {}) {
             const silent = Boolean(opts && opts.silent);
             const icon = document.getElementById('refreshIcon');
             if (!silent) icon?.classList.add('animate-spin');
-            await Promise.all([loadGlobalAnnouncement(), refreshMetrics(), loadMaterials(), loadDailyTaskFeed(), loadProjectTracker(), extraRefresh()]);
+            await Promise.all([loadGlobalAnnouncement(), refreshMetrics(), loadMaterials(), loadDailyTaskFeed(), loadProjectTracker(), loadPendingPasswordResets(), extraRefresh()]);
             if (kpiDataCache.loaded || activeTab === 'kpi') await loadKpiDashboard();
             if (!silent) setTimeout(() => icon?.classList.remove('animate-spin'), 400);
         };
@@ -11693,7 +11848,7 @@
             applyRoleRestrictionsUI();
             updateMentorWaBanner();
         });
-        Promise.all([loadGlobalAnnouncement(), refreshMetrics(), loadMaterials(), loadDailyTaskFeed(), loadProjectTracker(), extraRefresh()])
+        Promise.all([loadGlobalAnnouncement(), refreshMetrics(), loadMaterials(), loadDailyTaskFeed(), loadProjectTracker(), loadPendingPasswordResets(), extraRefresh()])
             .then(() => loadKpiDashboard())
             .catch(() => {});
 

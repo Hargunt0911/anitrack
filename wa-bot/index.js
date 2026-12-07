@@ -965,6 +965,8 @@ async function startWhatsAppSocket() {
       latestQrDataUrl = null;
       connectedPhone = sock.user?.id?.split(':')[0]?.split('@')[0] || null;
       addLog(`WhatsApp Bot AniTrack TERHUBUNG! Nomor aktif: ${formatWaLocal(connectedPhone)} (+${connectedPhone})`);
+      updateWaBotHeartbeat().catch(() => {});
+      pollPasswordResetOtpQueue().catch(() => {});
     } else if (connection === 'close') {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
@@ -1328,6 +1330,82 @@ cron.schedule(
   },
   { timezone: 'Asia/Jakarta' }
 );
+
+// ==================== HEARTBEAT & OTP LUPA PASSWORD OTOMATIS ====================
+let isPollingOtp = false;
+
+async function updateWaBotHeartbeat() {
+  if (waStatus !== 'open') return;
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/app_settings?on_conflict=key`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders({
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      }),
+      body: JSON.stringify({
+        key: 'wa_bot_last_seen',
+        value: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      })
+    });
+  } catch { /* ignore heartbeat failure */ }
+}
+
+async function pollPasswordResetOtpQueue() {
+  if (waStatus !== 'open' || isPollingOtp) return;
+  isPollingOtp = true;
+  try {
+    const rows = await fetchSupabase(
+      'password_reset_requests?select=id,username,full_name,whatsapp_number,otp_code,expires_at&method=eq.wa_otp&status=eq.pending&wa_sent_at=is.null&otp_code=not.is.null&order=created_at.asc&limit=5'
+    );
+    if (!Array.isArray(rows) || !rows.length) return;
+    const nowMs = Date.now();
+    for (const row of rows) {
+      if (!row.id || !row.otp_code || !row.whatsapp_number) continue;
+      if (row.expires_at && Date.parse(row.expires_at) <= nowMs) {
+        await fetch(`${SUPABASE_URL}/rest/v1/password_reset_requests?id=eq.${encodeURIComponent(row.id)}`, {
+          method: 'PATCH',
+          headers: buildSupabaseHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
+          body: JSON.stringify({ status: 'expired', otp_code: null })
+        }).catch(() => {});
+        continue;
+      }
+
+      const otpMsg = [
+        '🔐 *KODE OTP RESET PASSWORD — ANITRACK*',
+        '',
+        `Halo *${row.full_name || 'Pengguna'}* (\`@${row.username}\`),`,
+        `Kode OTP reset password Anda adalah:`,
+        '',
+        `*${row.otp_code}*`,
+        '',
+        '⏱️ Berlaku selama *10 menit*. Jangan bagikan kode ini kepada siapa pun.',
+        'Jika Anda tidak meminta reset password, abaikan pesan ini.'
+      ].join('\n');
+
+      try {
+        await sendWhatsAppMessage(row.whatsapp_number, otpMsg);
+        await fetch(`${SUPABASE_URL}/rest/v1/password_reset_requests?id=eq.${encodeURIComponent(row.id)}`, {
+          method: 'PATCH',
+          headers: buildSupabaseHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
+          body: JSON.stringify({ wa_sent_at: new Date().toISOString(), otp_code: null })
+        });
+        addLog(`[OTP RESET] Terkirim ke ${row.full_name} (@${row.username}) -> ${formatWaLocal(row.whatsapp_number)}`);
+      } catch (sendErr) {
+        addLog(`[OTP RESET GAGAL] @${row.username}: ${sendErr.message}`, 'error');
+      }
+      await sleep(1500);
+    }
+  } catch (err) {
+    // Abaikan error sementara saat polling
+  } finally {
+    isPollingOtp = false;
+  }
+}
+
+setInterval(() => { updateWaBotHeartbeat().catch(() => {}); }, 60000);
+setInterval(() => { pollPasswordResetOtpQueue().catch(() => {}); }, 6000);
 
 function cleanupPidFile() {
   try {
