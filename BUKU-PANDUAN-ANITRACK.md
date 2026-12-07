@@ -114,6 +114,7 @@ Setiap hari sekolah, portal siswa menerapkan **Daily Task Gate**:
 ### 3.5. Sistem Notifikasi Push HP Otomatis
 Selama aplikasi Android terpasang dan izin notifikasi aktif, HP siswa otomatis menerima push instan (walau aplikasi ditutup & layar terkunci):
 - **Instan (< 2 detik)**: Pengumuman Global, Revisi/ACC Project Tracker, dan pembaruan/catatan revisi Project Update.
+- **Pengingat Daily Task Harian Otomatis (`08:00 WIB`, Senin–Jumat)**: Khusus siswa yang **belum mengisi Daily Task** pada hari sekolah tersebut (dengan 7 variasi pesan personal acak; tidak dikirim bila siswa sudah mengisi sebelum 08:00 WIB dan libur di Sabtu–Minggu).
 - **Pengingat Deadline Harian Otomatis**:
   - **H-2 & H-1**: 1x sehari (`06:30 WIB`) — mengingatkan persiapan & peluang Lencana Emas.
   - **Hari-H & Telat 1–7 Hari**: 2x sehari (`06:30` & `15:00 WIB`).
