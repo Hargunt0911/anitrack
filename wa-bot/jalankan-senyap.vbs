@@ -24,7 +24,11 @@ On Error GoTo 0
 If Not alreadyRunning Then
   nodeExe = "C:\Program Files\nodejs\node.exe"
   If Not fso.FileExists(nodeExe) Then
-    nodeExe = "node"
+    If fso.FileExists("C:\nvm4w\nodejs\node.exe") Then
+      nodeExe = "C:\nvm4w\nodejs\node.exe"
+    Else
+      nodeExe = "node"
+    End If
   End If
   ' Jalankan senyap penuh (windowStyle = 0 -> tanpa jendela CMD sama sekali)
   WshShell.Run """" & nodeExe & """ """ & scriptPath & """", 0, False
