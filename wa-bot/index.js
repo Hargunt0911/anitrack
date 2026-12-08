@@ -927,60 +927,76 @@ async function startWhatsAppSocket() {
   }
   waStatus = 'starting';
   latestQrDataUrl = null;
-  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  const { version } = await fetchLatestBaileysVersion();
-
-  sock = makeWASocket({
-    version,
-    auth: state,
-    logger: pino({ level: 'silent' }),
-    browser: ['AniTrack SMKN 4 Malang', 'Chrome', '1.0.0'],
-    syncFullHistory: false
-  });
-
-  sock.ev.on('creds.update', saveCreds);
-
-  sock.ev.on('messages.upsert', async (event) => {
-    if (event.type !== 'notify') return;
-    for (const msg of event.messages || []) {
-      handleIncomingAutoReply(msg);
+  try {
+    const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    let version;
+    try {
+      const latest = await fetchLatestBaileysVersion();
+      version = latest.version;
+    } catch (netErr) {
+      waStatus = 'close';
+      addLog(`Internet belum siap / gagal cek versi WA (${netErr?.message || 'offline'}). Mencoba ulang dalam 10 detik...`, 'error');
+      reconnectTimer = setTimeout(startWhatsAppSocket, 10000);
+      return;
     }
-  });
 
-  sock.ev.on('connection.update', async (update) => {
-    const { connection, lastDisconnect, qr } = update;
-    if (qr) {
-      waStatus = 'qr';
-      connectedPhone = null;
-      try {
-        latestQrDataUrl = await QRCode.toDataURL(qr, { width: 300, margin: 2 });
-      } catch {
-        latestQrDataUrl = null;
+    sock = makeWASocket({
+      version,
+      auth: state,
+      logger: pino({ level: 'silent' }),
+      browser: ['AniTrack SMKN 4 Malang', 'Chrome', '1.0.0'],
+      syncFullHistory: false
+    });
+
+    sock.ev.on('creds.update', saveCreds);
+
+    sock.ev.on('messages.upsert', async (event) => {
+      if (event.type !== 'notify') return;
+      for (const msg of event.messages || []) {
+        handleIncomingAutoReply(msg);
       }
-      addLog(`QR Code siap! Buka http://127.0.0.1:${PORT} di browser untuk scan dengan WhatsApp.`);
-      qrcodeTerminal.generate(qr, { small: true });
-    }
-    if (connection === 'open') {
-      waStatus = 'open';
-      latestQrDataUrl = null;
-      connectedPhone = sock.user?.id?.split(':')[0]?.split('@')[0] || null;
-      addLog(`WhatsApp Bot AniTrack TERHUBUNG! Nomor aktif: ${formatWaLocal(connectedPhone)} (+${connectedPhone})`);
-      updateWaBotHeartbeat().catch(() => {});
-      pollPasswordResetOtpQueue().catch(() => {});
-    } else if (connection === 'close') {
-      const statusCode = lastDisconnect?.error?.output?.statusCode;
-      const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-      waStatus = shouldReconnect ? 'close' : 'logged_out';
-      connectedPhone = null;
-      addLog(`Koneksi WhatsApp terputus (kode: ${statusCode || 'unknown'}). Auto-reconnect: ${shouldReconnect}`, 'error');
-      if (shouldReconnect) {
-        reconnectTimer = setTimeout(startWhatsAppSocket, 4000);
-      } else {
-        latestQrDataUrl = null;
-        addLog('Sesi WhatsApp di-logout. Klik tombol "Reset Sesi & Scan QR Baru" di halaman web lokal.');
+    });
+
+    sock.ev.on('connection.update', async (update) => {
+      const { connection, lastDisconnect, qr } = update;
+      if (qr) {
+        waStatus = 'qr';
+        connectedPhone = null;
+        try {
+          latestQrDataUrl = await QRCode.toDataURL(qr, { width: 300, margin: 2 });
+        } catch {
+          latestQrDataUrl = null;
+        }
+        addLog(`QR Code siap! Buka http://127.0.0.1:${PORT} di browser untuk scan dengan WhatsApp.`);
+        qrcodeTerminal.generate(qr, { small: true });
       }
-    }
-  });
+      if (connection === 'open') {
+        waStatus = 'open';
+        latestQrDataUrl = null;
+        connectedPhone = sock.user?.id?.split(':')[0]?.split('@')[0] || null;
+        addLog(`WhatsApp Bot AniTrack TERHUBUNG! Nomor aktif: ${formatWaLocal(connectedPhone)} (+${connectedPhone})`);
+        updateWaBotHeartbeat().catch(() => {});
+        pollPasswordResetOtpQueue().catch(() => {});
+      } else if (connection === 'close') {
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+        waStatus = shouldReconnect ? 'close' : 'logged_out';
+        connectedPhone = null;
+        addLog(`Koneksi WhatsApp terputus (kode: ${statusCode || 'unknown'}). Auto-reconnect: ${shouldReconnect}`, 'error');
+        if (shouldReconnect) {
+          reconnectTimer = setTimeout(startWhatsAppSocket, 6000);
+        } else {
+          latestQrDataUrl = null;
+          addLog('Sesi WhatsApp di-logout. Klik tombol "Reset Sesi & Scan QR Baru" di halaman web lokal.');
+        }
+      }
+    });
+  } catch (err) {
+    waStatus = 'close';
+    connectedPhone = null;
+    addLog(`Gagal memulai koneksi WA (${err?.message || err}). Mencoba ulang otomatis dalam 10 detik...`, 'error');
+    reconnectTimer = setTimeout(startWhatsAppSocket, 10000);
+  }
 }
 
 // ==================== EXPRESS API & PANEL WEB LOKAL ====================
@@ -1417,6 +1433,12 @@ function cleanupPidFile() {
 process.on('exit', cleanupPidFile);
 process.on('SIGINT', () => { cleanupPidFile(); process.exit(0); });
 process.on('SIGTERM', () => { cleanupPidFile(); process.exit(0); });
+process.on('unhandledRejection', (reason) => {
+  addLog(`[ANTI-CRASH] Unhandled rejection ditahan: ${reason?.message || reason}`, 'error');
+});
+process.on('uncaughtException', (err) => {
+  addLog(`[ANTI-CRASH] Uncaught exception ditahan: ${err?.message || err}`, 'error');
+});
 
 app.listen(PORT, '127.0.0.1', () => {
   try { fs.writeFileSync(PID_FILE, String(process.pid), 'utf8'); } catch { /* ignore */ }
