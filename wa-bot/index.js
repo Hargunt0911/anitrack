@@ -44,6 +44,8 @@ const COOLDOWN_EVERY = Math.max(1, Number(process.env.COOLDOWN_EVERY || 10));
 const COOLDOWN_MS = Math.max(15000, Number(process.env.COOLDOWN_MS || 180000));
 const AUTO_REPLY_ENABLED = String(process.env.AUTO_REPLY_ENABLED ?? 'true').toLowerCase() !== 'false';
 const AUTO_REPLY_COOLDOWN_MS = Math.max(3000, Number(process.env.AUTO_REPLY_COOLDOWN_MS || 6000));
+const ALERT_ADMIN_PHONE = normalizeWaPhone(process.env.ALERT_ADMIN_PHONE || '6281259699623');
+const DELIVERY_WAIT_MS = Math.max(15000, Number(process.env.DELIVERY_WAIT_MS || 120000)); // 2 menit tunggu centang 2
 const PANEL_ENABLED = String(process.env.PANEL_ENABLED ?? 'true').toLowerCase() !== 'false';
 const PANEL_USER = (process.env.PANEL_USER || 'hargunt').trim();
 const PANEL_PASSWORD = (process.env.PANEL_PASSWORD || 'anitrack2026').trim();
@@ -153,26 +155,247 @@ async function fetchWaGatewayConfig(forceFresh = false) {
 
 async function insertWaLog(entry) {
   try {
-    await fetch(`${SUPABASE_URL}/rest/v1/wa_notification_logs`, {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/wa_notification_logs`, {
       method: 'POST',
+      headers: buildSupabaseHeaders({
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation'
+      }),
+      body: JSON.stringify(entry)
+    });
+    if (res.ok) {
+      const rows = await res.json().catch(() => []);
+      if (Array.isArray(rows) && rows[0]?.id) return rows[0].id;
+    }
+  } catch (err) {
+    addLog(`Gagal mencatat log ke Supabase: ${err.message}`, 'error');
+  }
+  return null;
+}
+
+async function updateWaLog(logId, patchObj) {
+  if (!logId || !patchObj) return;
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/wa_notification_logs?id=eq.${encodeURIComponent(logId)}`, {
+      method: 'PATCH',
       headers: buildSupabaseHeaders({
         'Content-Type': 'application/json',
         Prefer: 'return=minimal'
       }),
-      body: JSON.stringify(entry)
+      body: JSON.stringify(patchObj)
     });
   } catch (err) {
-    addLog(`Gagal mencatat log ke Supabase: ${err.message}`, 'error');
+    addLog(`Gagal update status log WA: ${err.message}`, 'error');
   }
 }
 
-async function sendWhatsAppMessage(rawPhone, text, withTyping = true) {
+function getJakartaTimeStr(date = new Date()) {
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  }).format(date) + ' WIB';
+}
+
+// ==================== PELACAK CENTANG 2 (DELIVERY ACK) & NOTIF ADMIN ====================
+const deliveryTrackers = new Map(); // msgId -> tracker object
+
+async function sendAdminDeliveryAlert(text) {
+  if (!ALERT_ADMIN_PHONE || !sock || waStatus !== 'open') return;
+  try {
+    const jid = `${ALERT_ADMIN_PHONE}@s.whatsapp.net`;
+    await sock.sendMessage(jid, { text: String(text || '') });
+    addLog(`[NOTIF ADMIN -> ${formatWaLocal(ALERT_ADMIN_PHONE)}] Laporan status kirim WA telah dikirim.`);
+  } catch (err) {
+    addLog(`[NOTIF ADMIN GAGAL] ${err.message}`, 'error');
+  }
+}
+
+function maybeFinalizeBatchReport(batch) {
+  if (!batch || batch.reported || !batch.sendingDone) return;
+  const stillPending = batch.pendingMsgIds.size;
+  if (stillPending > 0) return;
+
+  batch.reported = true;
+  if (batch.hardTimer) {
+    clearTimeout(batch.hardTimer);
+    batch.hardTimer = null;
+  }
+
+  const totalAttempt = batch.delivered.length + batch.undelivered.length + batch.failed.length;
+  if (totalAttempt === 0) return;
+
+  const hasProblem = batch.undelivered.length > 0 || batch.failed.length > 0;
+  const header = hasProblem
+    ? `⚠️ *LAPORAN PENGIRIMAN WA ANITRACK — ADA PESAN BELUM TERKIRIM*`
+    : `✅ *LAPORAN PENGIRIMAN WA ANITRACK — SEMUA TERKIRIM (CENTANG 2 ✓✓)*`;
+
+  const lines = [
+    header,
+    `📅 Tanggal: *${batch.sentDate}* (${getJakartaTimeStr()})`,
+    `• Total dikirim : *${totalAttempt} siswa*`,
+    `• ✓✓ Terkirim (Centang 2) : *${batch.delivered.length}*`,
+    `• ⚠️ Belum Centang 2 (Centang 1) : *${batch.undelivered.length}*`,
+    `• ❌ Gagal / Bukan Nomor WA : *${batch.failed.length}*`
+  ];
+
+  if (batch.undelivered.length > 0) {
+    lines.push('', '⚠️ *BELUM CENTANG 2 (HP mati / tidak ada sinyal / WA tidak aktif):*');
+    batch.undelivered.slice(0, 25).forEach((x, idx) => {
+      lines.push(`${idx + 1}. *${x.studentName}*${x.studentClass ? ` (${x.studentClass})` : ''} — ${formatWaLocal(x.phone)}`);
+    });
+    if (batch.undelivered.length > 25) {
+      lines.push(`...dan ${batch.undelivered.length - 25} siswa lainnya (cek tab Pengingat Pagi di Portal Admin).`);
+    }
+  }
+
+  if (batch.failed.length > 0) {
+    lines.push('', '❌ *GAGAL TERKIRIM (Nomor salah / tidak terdaftar WA):*');
+    batch.failed.slice(0, 25).forEach((x, idx) => {
+      lines.push(`${idx + 1}. *${x.studentName}*${x.studentClass ? ` (${x.studentClass})` : ''} — ${formatWaLocal(x.phone)} _(${x.reason})_`);
+    });
+  }
+
+  lines.push('', '🔎 Detail lengkap juga tercatat otomatis di Portal Admin → *Pengingat Pagi → Riwayat Log WA*.');
+  sendAdminDeliveryAlert(lines.join('\n')).catch(() => {});
+}
+
+function registerDeliveryTracker({ msgId, phone, studentName, studentClass = '', context = 'Pengingat WA', logId = null, batchReport = null, skipAdminAlert = false }) {
+  if (!msgId) return;
+  const isToAdminSelf = Boolean(ALERT_ADMIN_PHONE && phone === ALERT_ADMIN_PHONE);
+  const tracker = {
+    msgId,
+    phone,
+    studentName: studentName || formatWaLocal(phone),
+    studentClass,
+    context,
+    logId,
+    batchReport,
+    skipAdminAlert: skipAdminAlert || isToAdminSelf,
+    status: 'sent', // sent | delivered | read | undelivered
+    sentAt: Date.now(),
+    timer: null,
+    cleanupTimer: null
+  };
+
+  if (batchReport) {
+    batchReport.pendingMsgIds.add(msgId);
+  }
+
+  tracker.timer = setTimeout(async () => {
+    if (tracker.status === 'delivered' || tracker.status === 'read') return;
+    tracker.status = 'undelivered';
+    const waitMin = Math.round(DELIVERY_WAIT_MS / 60000);
+    const waitLabel = waitMin >= 1 ? `${waitMin} menit` : `${Math.round(DELIVERY_WAIT_MS / 1000)} detik`;
+    const detail = `⚠️ Belum centang 2 setelah ${waitLabel} (${getJakartaTimeStr()}) — notif dikirim ke ${formatWaLocal(ALERT_ADMIN_PHONE)}`;
+    addLog(`[BELUM CENTANG 2 ⚠️] ${tracker.studentName} (${formatWaLocal(tracker.phone)}) — ${tracker.context}`, 'error');
+
+    if (tracker.logId) {
+      await updateWaLog(tracker.logId, { status: 'undelivered', response_detail: detail });
+    }
+
+    if (tracker.batchReport) {
+      tracker.batchReport.pendingMsgIds.delete(msgId);
+      tracker.batchReport.undelivered.push({
+        studentName: tracker.studentName,
+        studentClass: tracker.studentClass,
+        phone: tracker.phone
+      });
+      maybeFinalizeBatchReport(tracker.batchReport);
+    } else if (!tracker.skipAdminAlert) {
+      const alertText = [
+        '⚠️ *NOTIFIKASI WA ANITRACK — BELUM TERKIRIM (CENTANG 1)*',
+        '',
+        `• Penerima : *${tracker.studentName}*${tracker.studentClass ? ` (${tracker.studentClass})` : ''}`,
+        `• No. WA   : ${formatWaLocal(tracker.phone)}`,
+        `• Jenis    : ${tracker.context}`,
+        `• Status   : Belum Centang 2 setelah ${waitLabel} (HP siswa kemungkinan mati, tidak ada sinyal/kuota, atau nomor tidak aktif).`,
+        `• Waktu    : ${getJakartaTimeStr()}`
+      ].join('\n');
+      await sendAdminDeliveryAlert(alertText);
+    }
+  }, DELIVERY_WAIT_MS);
+
+  // Bersihkan memori tracker setelah 30 menit (tetap simpan sementara agar status 'read' / centang 2 biru masih bisa masuk)
+  tracker.cleanupTimer = setTimeout(() => {
+    deliveryTrackers.delete(msgId);
+  }, 30 * 60 * 1000);
+
+  deliveryTrackers.set(msgId, tracker);
+}
+
+async function handleDeliveryAck(msgId, ackType) {
+  if (!msgId) return;
+  const tracker = deliveryTrackers.get(msgId);
+  if (!tracker) return;
+
+  if (ackType === 'delivered' && (tracker.status === 'sent' || tracker.status === 'undelivered')) {
+    const wasUndelivered = tracker.status === 'undelivered';
+    tracker.status = 'delivered';
+    if (tracker.timer) {
+      clearTimeout(tracker.timer);
+      tracker.timer = null;
+    }
+    const detail = `✓✓ Terkirim (Centang 2) pukul ${getJakartaTimeStr()}`;
+    addLog(`[CENTANG 2 ✓✓] ${tracker.studentName} (${formatWaLocal(tracker.phone)}) — ${tracker.context}`);
+    if (tracker.logId) {
+      await updateWaLog(tracker.logId, { status: 'delivered', response_detail: detail });
+    }
+    if (tracker.batchReport && !wasUndelivered) {
+      tracker.batchReport.pendingMsgIds.delete(msgId);
+      tracker.batchReport.delivered.push({
+        studentName: tracker.studentName,
+        studentClass: tracker.studentClass,
+        phone: tracker.phone
+      });
+      maybeFinalizeBatchReport(tracker.batchReport);
+    }
+  } else if (ackType === 'read' && tracker.status !== 'read') {
+    const wasPending = tracker.status === 'sent';
+    tracker.status = 'read';
+    if (tracker.timer) {
+      clearTimeout(tracker.timer);
+      tracker.timer = null;
+    }
+    const detail = `✓✓ Dibaca (Centang 2 Biru) pukul ${getJakartaTimeStr()}`;
+    addLog(`[DIBACA ✓✓] ${tracker.studentName} (${formatWaLocal(tracker.phone)}) — ${tracker.context}`);
+    if (tracker.logId) {
+      await updateWaLog(tracker.logId, { status: 'read', response_detail: detail });
+    }
+    if (tracker.batchReport && wasPending) {
+      tracker.batchReport.pendingMsgIds.delete(msgId);
+      tracker.batchReport.delivered.push({
+        studentName: tracker.studentName,
+        studentClass: tracker.studentClass,
+        phone: tracker.phone
+      });
+      maybeFinalizeBatchReport(tracker.batchReport);
+    }
+  }
+}
+
+async function sendWhatsAppMessageTracked(rawPhone, text, withTyping = true) {
   if (!sock || waStatus !== 'open') {
     throw new Error(`WhatsApp belum terhubung (status: ${waStatus}). Scan QR di http://127.0.0.1:${PORT} terlebih dahulu.`);
   }
   const phone = normalizeWaPhone(rawPhone);
   if (!phone) throw new Error(`Nomor WA tidak valid: ${rawPhone}`);
   const jid = `${phone}@s.whatsapp.net`;
+
+  // Cek apakah nomor benar-benar terdaftar di WhatsApp sebelum mengirim
+  try {
+    const check = await sock.onWhatsApp(jid);
+    if (Array.isArray(check) && check.length > 0 && check[0]?.exists === false) {
+      throw new Error(`Nomor ${formatWaLocal(phone)} tidak terdaftar di WhatsApp`);
+    }
+  } catch (chkErr) {
+    if (chkErr && /tidak terdaftar di WhatsApp/i.test(chkErr.message || '')) {
+      throw chkErr;
+    }
+    // Jika gagal cek karena timeout jaringan ringan, lanjut kirim normal
+  }
+
   if (withTyping) {
     try {
       await sock.presenceSubscribe(jid).catch(() => {});
@@ -181,8 +404,13 @@ async function sendWhatsAppMessage(rawPhone, text, withTyping = true) {
       await sock.sendPresenceUpdate('paused', jid).catch(() => {});
     } catch { /* ignore presence errors */ }
   }
-  await sock.sendMessage(jid, { text: String(text || '') });
-  return phone;
+  const sentMsg = await sock.sendMessage(jid, { text: String(text || '') });
+  return { phone, jid, messageId: sentMsg?.key?.id || '' };
+}
+
+async function sendWhatsAppMessage(rawPhone, text, withTyping = true) {
+  const res = await sendWhatsAppMessageTracked(rawPhone, text, withTyping);
+  return res.phone;
 }
 
 const DEFAULT_WA_TEMPLATE = [
@@ -341,6 +569,16 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
   let failedCount = 0;
   let skippedNoWa = 0;
   let dummySentAlready = false;
+  const batchReport = {
+    sentDate: todayStr,
+    sendingDone: false,
+    reported: false,
+    pendingMsgIds: new Set(),
+    delivered: [],
+    undelivered: [],
+    failed: [],
+    hardTimer: null
+  };
 
   try {
     const [profiles, tasks, subs, waCfg, colsRows, ckRows] = await Promise.all([
@@ -502,24 +740,34 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
       ].join('; ').slice(0, 400);
 
       try {
-        await sendWhatsAppMessage(phone, messageText);
+        const sentInfo = await sendWhatsAppMessageTracked(phone, messageText);
         sentCount++;
         if (isDummyMode) dummySentAlready = true;
-        addLog(`[TERKIRIM] ${isDummyMode ? 'DUMMY -> ' : ''}${s.full_name} (${formatWaLocal(phone)}) — ${reminderType}`);
-        await insertWaLog({
+        addLog(`[TERKIRIM ✓] ${isDummyMode ? 'DUMMY -> ' : ''}${s.full_name} (${formatWaLocal(phone)}) — menunggu centang 2...`);
+        const logId = await insertWaLog({
           sent_date: todayStr,
           student_id: isDummyMode ? null : s.id,
           student_name: isDummyMode ? `DUMMY (${s.full_name})` : s.full_name,
-          whatsapp_number: phone,
+          whatsapp_number: sentInfo.phone,
           reminder_type: reminderType,
           task_summary: taskSummary,
           provider: 'local_pc_baileys',
           status: 'sent',
-          response_detail: `OK (${source})`
+          response_detail: `✓ Centang 1 (${getJakartaTimeStr()}) — menunggu centang 2...`
+        });
+        registerDeliveryTracker({
+          msgId: sentInfo.messageId,
+          phone: sentInfo.phone,
+          studentName: isDummyMode ? `DUMMY (${s.full_name})` : s.full_name,
+          studentClass: s.class_name || '',
+          context: isDummyMode ? 'Tes Dummy Pengingat WA' : 'Pengingat Deadline WA',
+          logId,
+          batchReport: isDummyMode ? null : batchReport,
+          skipAdminAlert: isDummyMode
         });
       } catch (err) {
         failedCount++;
-        addLog(`[GAGAL] ${s.full_name} (${phone}): ${err.message}`, 'error');
+        addLog(`[GAGAL ❌] ${s.full_name} (${formatWaLocal(phone)}): ${err.message}`, 'error');
         await insertWaLog({
           sent_date: todayStr,
           student_id: isDummyMode ? null : s.id,
@@ -529,8 +777,16 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
           task_summary: taskSummary,
           provider: 'local_pc_baileys',
           status: 'failed',
-          response_detail: err.message
+          response_detail: `❌ ${err.message}`
         });
+        if (!isDummyMode) {
+          batchReport.failed.push({
+            studentName: s.full_name || 'Siswa',
+            studentClass: s.class_name || '',
+            phone,
+            reason: err.message
+          });
+        }
       }
 
       if (!isDummyMode) {
@@ -558,6 +814,16 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
     };
     lastRunSummary = { ...result, at: new Date().toISOString(), source };
     addLog(`Selesai (${source}): ${sentCount} terkirim, ${failedCount} gagal, ${skippedNoWa} tanpa WA (dari ${eligibleStudents} siswa memenuhi syarat).`);
+
+    // Finalisasi laporan Centang 2 ke nomor Admin (081259699623) jika bukan Mode Dummy
+    if (!isDummyMode && (sentCount > 0 || failedCount > 0)) {
+      batchReport.sendingDone = true;
+      batchReport.hardTimer = setTimeout(() => {
+        batchReport.pendingMsgIds.clear();
+        maybeFinalizeBatchReport(batchReport);
+      }, DELIVERY_WAIT_MS + 10000);
+      maybeFinalizeBatchReport(batchReport);
+    }
     return result;
   } catch (err) {
     addLog(`Error job pengingat deadline: ${err.message}`, 'error');
@@ -957,6 +1223,30 @@ async function startWhatsAppSocket() {
       }
     });
 
+    // Pelacakan real-time Centang 2 (DELIVERY_ACK = 3) & Centang 2 Biru (READ = 4 / PLAYED = 5)
+    sock.ev.on('messages.update', (updates) => {
+      for (const u of updates || []) {
+        const msgId = u?.key?.id;
+        const st = Number(u?.update?.status || 0);
+        if (!msgId || st < 3) continue;
+        if (st >= 4) handleDeliveryAck(msgId, 'read').catch(() => {});
+        else if (st === 3) handleDeliveryAck(msgId, 'delivered').catch(() => {});
+      }
+    });
+
+    sock.ev.on('message-receipt.update', (updates) => {
+      for (const u of updates || []) {
+        const msgId = u?.key?.id;
+        const rcpt = u?.receipt || {};
+        if (!msgId) continue;
+        if (rcpt.readTimestamp || rcpt.playedTimestamp) {
+          handleDeliveryAck(msgId, 'read').catch(() => {});
+        } else if (rcpt.receiptTimestamp) {
+          handleDeliveryAck(msgId, 'delivered').catch(() => {});
+        }
+      }
+    });
+
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update;
       if (qr) {
@@ -1265,20 +1555,27 @@ app.post('/api/test-send', requirePanelAuth, async (req, res) => {
         pembimbing: '👨‍🏫 Pembimbing: *Guru Pembimbing*',
         link_anitrack: (cfg.appUrl || APP_URL) ? `🔗 Buka AniTrack: ${cfg.appUrl || APP_URL}` : ''
       });
-    const sentTo = await sendWhatsAppMessage(targetPhone, msg);
-    addLog(`[TES BERHASIL] Pesan tes terkirim ke ${formatWaLocal(sentTo)}`);
-    await insertWaLog({
+    const sentInfo = await sendWhatsAppMessageTracked(targetPhone, msg);
+    addLog(`[TES BERHASIL ✓] Pesan tes terkirim ke ${formatWaLocal(sentInfo.phone)} — menunggu centang 2...`);
+    const logId = await insertWaLog({
       sent_date: getTodayJakartaYmd(),
       student_id: null,
       student_name: 'TES KIRIM WA LOKAL',
-      whatsapp_number: sentTo,
+      whatsapp_number: sentInfo.phone,
       reminder_type: 'test',
       task_summary: 'Tes koneksi WA Bot PC Lokal',
       provider: 'local_pc_baileys',
       status: 'sent',
-      response_detail: 'OK (local_ui_test)'
+      response_detail: `✓ Centang 1 (${getJakartaTimeStr()}) — menunggu centang 2...`
     });
-    res.json({ ok: true, sentTo: formatWaLocal(sentTo) });
+    registerDeliveryTracker({
+      msgId: sentInfo.messageId,
+      phone: sentInfo.phone,
+      studentName: 'Tes Kirim WA',
+      context: 'Tes Kirim WA Bot',
+      logId
+    });
+    res.json({ ok: true, sentTo: formatWaLocal(sentInfo.phone) });
   } catch (err) {
     addLog(`[TES GAGAL] ${err.message}`, 'error');
     res.status(500).json({ ok: false, error: err.message });
@@ -1323,12 +1620,56 @@ app.post('/send', verifySecret, async (req, res) => {
   try {
     const phone = req.body?.target || req.body?.phone || '';
     const message = req.body?.message || '';
+    const studentName = String(req.body?.studentName || req.body?.name || '').trim();
+    const studentClass = String(req.body?.studentClass || '').trim();
     if (!phone || !message) {
       return res.status(400).json({ ok: false, status: false, error: 'Parameter target/phone dan message wajib diisi.' });
     }
-    const sentTo = await sendWhatsAppMessage(phone, message);
-    return res.json({ ok: true, status: true, sentTo });
+    const sentInfo = await sendWhatsAppMessageTracked(phone, message);
+    const logId = await insertWaLog({
+      sent_date: getTodayJakartaYmd(),
+      student_id: req.body?.studentId || null,
+      student_name: studentName || formatWaLocal(sentInfo.phone),
+      whatsapp_number: sentInfo.phone,
+      reminder_type: String(req.body?.type || 'api_send'),
+      task_summary: String(message).slice(0, 200),
+      provider: 'local_pc_baileys',
+      status: 'sent',
+      response_detail: `✓ Centang 1 (${getJakartaTimeStr()}) — menunggu centang 2...`
+    });
+    registerDeliveryTracker({
+      msgId: sentInfo.messageId,
+      phone: sentInfo.phone,
+      studentName: studentName || formatWaLocal(sentInfo.phone),
+      studentClass,
+      context: String(req.body?.context || 'Pesan WA AniTrack'),
+      logId
+    });
+    return res.json({ ok: true, status: true, sentTo: sentInfo.phone, messageId: sentInfo.messageId });
   } catch (err) {
+    const cleanPhone = normalizeWaPhone(req.body?.target || req.body?.phone || '');
+    const nameLabel = String(req.body?.studentName || req.body?.name || formatWaLocal(cleanPhone) || 'Penerima');
+    await insertWaLog({
+      sent_date: getTodayJakartaYmd(),
+      student_id: req.body?.studentId || null,
+      student_name: nameLabel,
+      whatsapp_number: cleanPhone || String(req.body?.target || req.body?.phone || '-'),
+      reminder_type: String(req.body?.type || 'api_send'),
+      task_summary: String(req.body?.message || '').slice(0, 200),
+      provider: 'local_pc_baileys',
+      status: 'failed',
+      response_detail: `❌ ${err.message}`
+    });
+    if (cleanPhone && cleanPhone !== ALERT_ADMIN_PHONE) {
+      sendAdminDeliveryAlert([
+        '❌ *NOTIFIKASI WA ANITRACK — GAGAL TERKIRIM*',
+        '',
+        `• Penerima : *${nameLabel}*`,
+        `• No. WA   : ${formatWaLocal(cleanPhone)}`,
+        `• Penyebab : ${err.message}`,
+        `• Waktu    : ${getJakartaTimeStr()}`
+      ].join('\n')).catch(() => {});
+    }
     return res.status(500).json({ ok: false, status: false, error: err.message });
   }
 });
@@ -1401,15 +1742,55 @@ async function pollPasswordResetOtpQueue() {
       ].join('\n');
 
       try {
-        await sendWhatsAppMessage(row.whatsapp_number, otpMsg);
+        const sentInfo = await sendWhatsAppMessageTracked(row.whatsapp_number, otpMsg);
         await fetch(`${SUPABASE_URL}/rest/v1/password_reset_requests?id=eq.${encodeURIComponent(row.id)}`, {
           method: 'PATCH',
           headers: buildSupabaseHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }),
           body: JSON.stringify({ wa_sent_at: new Date().toISOString(), otp_code: null })
         });
-        addLog(`[OTP RESET] Terkirim ke ${row.full_name} (@${row.username}) -> ${formatWaLocal(row.whatsapp_number)}`);
+        const logId = await insertWaLog({
+          sent_date: getTodayJakartaYmd(),
+          student_id: null,
+          student_name: `${row.full_name || 'Pengguna'} (@${row.username})`,
+          whatsapp_number: sentInfo.phone,
+          reminder_type: 'otp_reset',
+          task_summary: 'Kode OTP Lupa Password',
+          provider: 'local_pc_baileys',
+          status: 'sent',
+          response_detail: `✓ Centang 1 (${getJakartaTimeStr()}) — menunggu centang 2...`
+        });
+        registerDeliveryTracker({
+          msgId: sentInfo.messageId,
+          phone: sentInfo.phone,
+          studentName: `${row.full_name || 'Pengguna'} (@${row.username})`,
+          context: 'OTP Lupa Password',
+          logId
+        });
+        addLog(`[OTP RESET ✓] Terkirim ke ${row.full_name} (@${row.username}) -> ${formatWaLocal(row.whatsapp_number)}`);
       } catch (sendErr) {
-        addLog(`[OTP RESET GAGAL] @${row.username}: ${sendErr.message}`, 'error');
+        addLog(`[OTP RESET GAGAL ❌] @${row.username}: ${sendErr.message}`, 'error');
+        await insertWaLog({
+          sent_date: getTodayJakartaYmd(),
+          student_id: null,
+          student_name: `${row.full_name || 'Pengguna'} (@${row.username})`,
+          whatsapp_number: normalizeWaPhone(row.whatsapp_number) || row.whatsapp_number,
+          reminder_type: 'otp_reset',
+          task_summary: 'Kode OTP Lupa Password',
+          provider: 'local_pc_baileys',
+          status: 'failed',
+          response_detail: `❌ ${sendErr.message}`
+        });
+        const cleanTarget = normalizeWaPhone(row.whatsapp_number);
+        if (cleanTarget !== ALERT_ADMIN_PHONE) {
+          sendAdminDeliveryAlert([
+            '❌ *NOTIFIKASI WA ANITRACK — OTP LUPA PASSWORD GAGAL TERKIRIM*',
+            '',
+            `• Pengguna : *${row.full_name || 'Pengguna'}* (@${row.username})`,
+            `• No. WA   : ${formatWaLocal(row.whatsapp_number)}`,
+            `• Penyebab : ${sendErr.message}`,
+            `• Waktu    : ${getJakartaTimeStr()}`
+          ].join('\n')).catch(() => {});
+        }
       }
       await sleep(1500);
     }
