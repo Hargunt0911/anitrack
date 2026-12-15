@@ -19,13 +19,20 @@ const cron = require('node-cron');
 const pino = require('pino');
 const QRCode = require('qrcode');
 const qrcodeTerminal = require('qrcode-terminal');
-const {
-  default: makeWASocket,
-  useMultiFileAuthState,
-  DisconnectReason,
-  fetchLatestBaileysVersion,
-  fetchLatestWaWebVersion
-} = require('@whiskeysockets/baileys');
+
+let _baileysMod = null;
+async function loadBaileys() {
+  if (_baileysMod) return _baileysMod;
+  const mod = await import('@whiskeysockets/baileys');
+  _baileysMod = {
+    makeWASocket: mod.default || mod.makeWASocket,
+    useMultiFileAuthState: mod.useMultiFileAuthState,
+    DisconnectReason: mod.DisconnectReason,
+    fetchLatestBaileysVersion: mod.fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion: mod.fetchLatestWaWebVersion
+  };
+  return _baileysMod;
+}
 
 const PORT = Number(process.env.PORT || 3001);
 const WA_API_SECRET = (process.env.WA_API_SECRET || '').trim();
@@ -382,13 +389,16 @@ async function sendWhatsAppMessageTracked(rawPhone, text, withTyping = true) {
   }
   const phone = normalizeWaPhone(rawPhone);
   if (!phone) throw new Error(`Nomor WA tidak valid: ${rawPhone}`);
-  const jid = `${phone}@s.whatsapp.net`;
+  let jid = `${phone}@s.whatsapp.net`;
 
   // Cek apakah nomor benar-benar terdaftar di WhatsApp sebelum mengirim
   try {
     const check = await sock.onWhatsApp(phone);
-    if (Array.isArray(check) && check.length > 0 && check[0]?.exists === false) {
-      throw new Error(`Nomor ${formatWaLocal(phone)} tidak terdaftar di WhatsApp`);
+    if (Array.isArray(check)) {
+      if (check.length === 0 || check[0]?.exists === false) {
+        throw new Error(`Nomor ${formatWaLocal(phone)} tidak terdaftar di WhatsApp`);
+      }
+      if (check[0]?.jid) jid = check[0].jid;
     }
   } catch (chkErr) {
     if (chkErr && /tidak terdaftar di WhatsApp/i.test(chkErr.message || '')) {
@@ -1195,10 +1205,19 @@ async function startWhatsAppSocket() {
   waStatus = 'starting';
   latestQrDataUrl = null;
   try {
+    const {
+      makeWASocket,
+      useMultiFileAuthState,
+      DisconnectReason,
+      fetchLatestBaileysVersion,
+      fetchLatestWaWebVersion
+    } = await loadBaileys();
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
     let version;
     try {
-      let latest = await fetchLatestWaWebVersion({}).catch(() => null);
+      let latest = (typeof fetchLatestWaWebVersion === 'function')
+        ? await fetchLatestWaWebVersion({}).catch(() => null)
+        : null;
       if (!latest || !Array.isArray(latest.version)) {
         latest = await fetchLatestBaileysVersion();
       }
@@ -1215,7 +1234,8 @@ async function startWhatsAppSocket() {
       auth: state,
       logger: pino({ level: 'silent' }),
       browser: ['Ubuntu', 'Chrome', '20.0.0'],
-      syncFullHistory: false
+      syncFullHistory: false,
+      getMessage: async () => ({ conversation: '' })
     });
 
     sock.ev.on('creds.update', saveCreds);
