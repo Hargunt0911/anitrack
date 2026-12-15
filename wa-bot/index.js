@@ -40,6 +40,7 @@ const APP_URL = (process.env.APP_URL || 'https://anitrack.republikanimasi.my.id'
 const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://izgcmhsobexicceqklqm.supabase.co').trim();
 const SUPABASE_ANON_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || 'sb_publishable_T9eODcUv7nRBYgN-F24aRg_w-QOzKVu').trim();
 const CRON_SCHEDULE = (process.env.CRON_SCHEDULE || '0 7 * * *').trim();
+const ADMIN_REPORT_CRON = (process.env.ADMIN_REPORT_CRON || '0 9 * * *').trim(); // Laporan rekap Centang 2 pukul 09:00 WIB
 // Mode Ekstra Aman (Anti-Ban Ketat):
 // - Simulasi mengetik 2-4 detik sebelum kirim
 // - Jeda acak 25-45 detik antar siswa
@@ -53,7 +54,8 @@ const COOLDOWN_MS = Math.max(15000, Number(process.env.COOLDOWN_MS || 180000));
 const AUTO_REPLY_ENABLED = String(process.env.AUTO_REPLY_ENABLED ?? 'true').toLowerCase() !== 'false';
 const AUTO_REPLY_COOLDOWN_MS = Math.max(3000, Number(process.env.AUTO_REPLY_COOLDOWN_MS || 6000));
 const ALERT_ADMIN_PHONE = normalizeWaPhone(process.env.ALERT_ADMIN_PHONE || '6281259699623');
-const DELIVERY_WAIT_MS = Math.max(15000, Number(process.env.DELIVERY_WAIT_MS || 120000)); // 2 menit tunggu centang 2
+const DELIVERY_WAIT_MS = Math.max(15000, Number(process.env.DELIVERY_WAIT_MS || 120000)); // 2 menit tandai belum centang 2
+const DELIVERY_TRACK_TTL_MS = Math.max(30 * 60 * 1000, Number(process.env.DELIVERY_TRACK_TTL_MS || 8 * 60 * 60 * 1000)); // Pantau Centang 2 selama 8 jam (07:00-15:00)
 const PANEL_ENABLED = String(process.env.PANEL_ENABLED ?? 'true').toLowerCase() !== 'false';
 const PANEL_USER = (process.env.PANEL_USER || 'hargunt').trim();
 const PANEL_PASSWORD = (process.env.PANEL_PASSWORD || 'anitrack2026').trim();
@@ -220,58 +222,133 @@ async function sendAdminDeliveryAlert(text) {
   }
 }
 
-function maybeFinalizeBatchReport(batch) {
-  if (!batch || batch.reported || !batch.sendingDone) return;
-  const stillPending = batch.pendingMsgIds.size;
-  if (stillPending > 0) return;
-
-  batch.reported = true;
-  if (batch.hardTimer) {
-    clearTimeout(batch.hardTimer);
-    batch.hardTimer = null;
+async function sendScheduledAdminDeliveryReport(source = 'cron_09_wib') {
+  if (!ALERT_ADMIN_PHONE) return { ok: false, error: 'ALERT_ADMIN_PHONE belum diatur.' };
+  if (!sock || waStatus !== 'open') {
+    addLog(`[LAPORAN 09:00 WIB] Dilewati karena WA Bot belum terhubung (status: ${waStatus}).`, 'error');
+    return { ok: false, error: `WhatsApp belum terhubung (status: ${waStatus}).` };
   }
 
-  const totalAttempt = batch.delivered.length + batch.undelivered.length + batch.failed.length;
-  if (totalAttempt === 0) return;
+  const todayStr = getTodayJakartaYmd();
+  const trackHours = Math.round(DELIVERY_TRACK_TTL_MS / 3600000);
+  try {
+    const [logs, profiles, waCfg] = await Promise.all([
+      fetchSupabase(`wa_notification_logs?select=id,student_id,student_name,whatsapp_number,reminder_type,status,response_detail,created_at&sent_date=eq.${encodeURIComponent(todayStr)}&order=created_at.asc`),
+      fetchSupabase('profiles?select=id,class_name').catch(() => []),
+      fetchWaGatewayConfig(true).catch(() => ({}))
+    ]);
 
-  const hasProblem = batch.undelivered.length > 0 || batch.failed.length > 0;
-  const header = hasProblem
-    ? `⚠️ *LAPORAN PENGIRIMAN WA ANITRACK — ADA PESAN BELUM TERKIRIM*`
-    : `✅ *LAPORAN PENGIRIMAN WA ANITRACK — SEMUA TERKIRIM (CENTANG 2 ✓✓)*`;
-
-  const lines = [
-    header,
-    `📅 Tanggal: *${batch.sentDate}* (${getJakartaTimeStr()})`,
-    `• Total dikirim : *${totalAttempt} siswa*`,
-    `• ✓✓ Terkirim (Centang 2) : *${batch.delivered.length}*`,
-    `• ⚠️ Belum Centang 2 (Centang 1) : *${batch.undelivered.length}*`,
-    `• ❌ Gagal / Bukan Nomor WA : *${batch.failed.length}*`
-  ];
-
-  if (batch.undelivered.length > 0) {
-    lines.push('', '⚠️ *BELUM CENTANG 2 (HP mati / tidak ada sinyal / WA tidak aktif):*');
-    batch.undelivered.slice(0, 25).forEach((x, idx) => {
-      lines.push(`${idx + 1}. *${x.studentName}*${x.studentClass ? ` (${x.studentClass})` : ''} — ${formatWaLocal(x.phone)}`);
+    const classMap = {};
+    (profiles || []).forEach((p) => {
+      if (p.id && p.class_name) classMap[p.id] = p.class_name;
     });
-    if (batch.undelivered.length > 25) {
-      lines.push(`...dan ${batch.undelivered.length - 25} siswa lainnya (cek tab Pengingat Pagi di Portal Admin).`);
+
+    const realLogs = (logs || []).filter((r) => {
+      const rt = String(r.reminder_type || '').toLowerCase();
+      const name = String(r.student_name || '');
+      if (rt === 'test' || rt === 'dummy_test') return false;
+      if (name === 'TES KIRIM WA LOKAL' || name.startsWith('DUMMY (')) return false;
+      return true;
+    });
+
+    const delivered = [];
+    const undelivered = [];
+    const failed = [];
+
+    for (const row of realLogs) {
+      const st = String(row.status || '').toLowerCase();
+      const item = {
+        studentName: row.student_name || formatWaLocal(row.whatsapp_number),
+        studentClass: row.student_id ? (classMap[row.student_id] || '') : '',
+        phone: row.whatsapp_number,
+        reason: String(row.response_detail || 'Gagal kirim').replace(/^❌\s*/, '')
+      };
+
+      if (st === 'delivered' || st === 'read') {
+        delivered.push(item);
+      } else if (st === 'failed') {
+        failed.push(item);
+      } else {
+        // Masih 'sent' (Centang 1) atau sudah 'undelivered' pada pukul 09:00 WIB
+        if (st === 'sent' && row.id) {
+          await updateWaLog(row.id, {
+            status: 'undelivered',
+            response_detail: `⚠️ Belum centang 2 hingga laporan pukul ${getJakartaTimeStr()} — tetap dipantau hingga ${trackHours} jam`
+          });
+        }
+        undelivered.push(item);
+      }
     }
-  }
 
-  if (batch.failed.length > 0) {
-    lines.push('', '❌ *GAGAL TERKIRIM (Nomor salah / tidak terdaftar WA):*');
-    batch.failed.slice(0, 25).forEach((x, idx) => {
-      lines.push(`${idx + 1}. *${x.studentName}*${x.studentClass ? ` (${x.studentClass})` : ''} — ${formatWaLocal(x.phone)} _(${x.reason})_`);
-    });
-  }
+    const totalAttempt = delivered.length + undelivered.length + failed.length;
+    let lines;
 
-  lines.push('', '🔎 Detail lengkap juga tercatat otomatis di Portal Admin → *Pengingat Pagi → Riwayat Log WA*.');
-  sendAdminDeliveryAlert(lines.join('\n')).catch(() => {});
+    if (totalAttempt === 0) {
+      lines = [
+        '✅ *LAPORAN PENGIRIMAN WA ANITRACK (09:00 WIB)*',
+        `📅 Tanggal: *${todayStr}* (${getJakartaTimeStr()})`,
+        '',
+        '• Hari ini tidak ada pengiriman pengingat WA ke siswa.',
+        waCfg.waDummyMode
+          ? '• ℹ️ Catatan: *Mode Percobaan Dummy* saat ini masih AKTIF di Portal Admin.'
+          : (waCfg.waEnabled === false
+              ? '• ℹ️ Catatan: Kanal WhatsApp sedang dinonaktifkan di Portal Admin.'
+              : '• Semua siswa dalam status aman (tidak ada yang jatuh tempo / terlambat hari ini).')
+      ];
+    } else {
+      const hasProblem = undelivered.length > 0 || failed.length > 0;
+      const header = hasProblem
+        ? '⚠️ *LAPORAN PENGIRIMAN WA ANITRACK (09:00 WIB) — ADA PESAN BELUM TERKIRIM*'
+        : '✅ *LAPORAN PENGIRIMAN WA ANITRACK (09:00 WIB) — SEMUA TERKIRIM (CENTANG 2 ✓✓)*';
+
+      lines = [
+        header,
+        `📅 Tanggal: *${todayStr}* (${getJakartaTimeStr()})`,
+        `• Total dikirim : *${totalAttempt} siswa*`,
+        `• ✓✓ Terkirim (Centang 2) : *${delivered.length}*`,
+        `• ⚠️ Belum Centang 2 (Centang 1) : *${undelivered.length}*`,
+        `• ❌ Gagal / Bukan Nomor WA : *${failed.length}*`
+      ];
+
+      if (undelivered.length > 0) {
+        lines.push('', '⚠️ *BELUM CENTANG 2 (HP mati / tidak ada sinyal / WA tidak aktif):*');
+        undelivered.slice(0, 25).forEach((x, idx) => {
+          lines.push(`${idx + 1}. *${x.studentName}*${x.studentClass ? ` (${x.studentClass})` : ''} — ${formatWaLocal(x.phone)}`);
+        });
+        if (undelivered.length > 25) {
+          lines.push(`...dan ${undelivered.length - 25} siswa lainnya (cek tab Pengingat Pagi di Portal Admin).`);
+        }
+      }
+
+      if (failed.length > 0) {
+        lines.push('', '❌ *GAGAL TERKIRIM (Nomor salah / tidak terdaftar WA):*');
+        failed.slice(0, 25).forEach((x, idx) => {
+          lines.push(`${idx + 1}. *${x.studentName}*${x.studentClass ? ` (${x.studentClass})` : ''} — ${formatWaLocal(x.phone)} _(${x.reason})_`);
+        });
+        if (failed.length > 25) {
+          lines.push(`...dan ${failed.length - 25} siswa lainnya (cek tab Pengingat Pagi di Portal Admin).`);
+        }
+      }
+
+      lines.push(
+        '',
+        `🔄 Pemantauan Centang 2 tetap aktif otomatis selama *${trackHours} jam* (07:00–15:00 WIB) & langsung memperbarui status di Portal Admin → *Pengingat Pagi → Riwayat Log WA*.`
+      );
+    }
+
+    await sendAdminDeliveryAlert(lines.join('\n'));
+    addLog(`[LAPORAN 09:00 WIB (${source})] Rekap dikirim ke ${formatWaLocal(ALERT_ADMIN_PHONE)}: total=${totalAttempt}, centang2=${delivered.length}, belum=${undelivered.length}, gagal=${failed.length}`);
+    return { ok: true, sentDate: todayStr, total: totalAttempt, delivered: delivered.length, undelivered: undelivered.length, failed: failed.length };
+  } catch (err) {
+    addLog(`[LAPORAN 09:00 WIB GAGAL] ${err.message}`, 'error');
+    return { ok: false, error: err.message };
+  }
 }
 
-function registerDeliveryTracker({ msgId, phone, studentName, studentClass = '', context = 'Pengingat WA', logId = null, batchReport = null, skipAdminAlert = false }) {
+function registerDeliveryTracker({ msgId, phone, studentName, studentClass = '', context = 'Pengingat WA', logId = null, deferBatchReport = false, skipAdminAlert = false }) {
   if (!msgId) return;
   const isToAdminSelf = Boolean(ALERT_ADMIN_PHONE && phone === ALERT_ADMIN_PHONE);
+  const trackHours = Math.round(DELIVERY_TRACK_TTL_MS / 3600000);
   const tracker = {
     msgId,
     phone,
@@ -279,7 +356,7 @@ function registerDeliveryTracker({ msgId, phone, studentName, studentClass = '',
     studentClass,
     context,
     logId,
-    batchReport,
+    deferBatchReport,
     skipAdminAlert: skipAdminAlert || isToAdminSelf,
     status: 'sent', // sent | delivered | read | undelivered
     sentAt: Date.now(),
@@ -287,31 +364,21 @@ function registerDeliveryTracker({ msgId, phone, studentName, studentClass = '',
     cleanupTimer: null
   };
 
-  if (batchReport) {
-    batchReport.pendingMsgIds.add(msgId);
-  }
-
   tracker.timer = setTimeout(async () => {
     if (tracker.status === 'delivered' || tracker.status === 'read') return;
     tracker.status = 'undelivered';
     const waitMin = Math.round(DELIVERY_WAIT_MS / 60000);
     const waitLabel = waitMin >= 1 ? `${waitMin} menit` : `${Math.round(DELIVERY_WAIT_MS / 1000)} detik`;
-    const detail = `⚠️ Belum centang 2 setelah ${waitLabel} (${getJakartaTimeStr()}) — notif dikirim ke ${formatWaLocal(ALERT_ADMIN_PHONE)}`;
+    const detail = tracker.deferBatchReport
+      ? `⚠️ Belum centang 2 setelah ${waitLabel} (${getJakartaTimeStr()}) — terus dipantau ${trackHours} jam & direkap pukul 09.00 WIB`
+      : `⚠️ Belum centang 2 setelah ${waitLabel} (${getJakartaTimeStr()}) — notif dikirim ke ${formatWaLocal(ALERT_ADMIN_PHONE)}`;
     addLog(`[BELUM CENTANG 2 ⚠️] ${tracker.studentName} (${formatWaLocal(tracker.phone)}) — ${tracker.context}`, 'error');
 
     if (tracker.logId) {
       await updateWaLog(tracker.logId, { status: 'undelivered', response_detail: detail });
     }
 
-    if (tracker.batchReport) {
-      tracker.batchReport.pendingMsgIds.delete(msgId);
-      tracker.batchReport.undelivered.push({
-        studentName: tracker.studentName,
-        studentClass: tracker.studentClass,
-        phone: tracker.phone
-      });
-      maybeFinalizeBatchReport(tracker.batchReport);
-    } else if (!tracker.skipAdminAlert) {
+    if (!tracker.deferBatchReport && !tracker.skipAdminAlert) {
       const alertText = [
         '⚠️ *NOTIFIKASI WA ANITRACK — BELUM TERKIRIM (CENTANG 1)*',
         '',
@@ -325,10 +392,10 @@ function registerDeliveryTracker({ msgId, phone, studentName, studentClass = '',
     }
   }, DELIVERY_WAIT_MS);
 
-  // Bersihkan memori tracker setelah 30 menit (tetap simpan sementara agar status 'read' / centang 2 biru masih bisa masuk)
+  // Pantau Centang 2 & Dibaca hingga 8 jam (07:00 - 15:00 WIB) agar HP siswa yang baru menyala otomatis update di Portal Admin
   tracker.cleanupTimer = setTimeout(() => {
     deliveryTrackers.delete(msgId);
-  }, 30 * 60 * 1000);
+  }, DELIVERY_TRACK_TTL_MS);
 
   deliveryTrackers.set(msgId, tracker);
 }
@@ -339,7 +406,6 @@ async function handleDeliveryAck(msgId, ackType) {
   if (!tracker) return;
 
   if (ackType === 'delivered' && (tracker.status === 'sent' || tracker.status === 'undelivered')) {
-    const wasUndelivered = tracker.status === 'undelivered';
     tracker.status = 'delivered';
     if (tracker.timer) {
       clearTimeout(tracker.timer);
@@ -350,17 +416,7 @@ async function handleDeliveryAck(msgId, ackType) {
     if (tracker.logId) {
       await updateWaLog(tracker.logId, { status: 'delivered', response_detail: detail });
     }
-    if (tracker.batchReport && !wasUndelivered) {
-      tracker.batchReport.pendingMsgIds.delete(msgId);
-      tracker.batchReport.delivered.push({
-        studentName: tracker.studentName,
-        studentClass: tracker.studentClass,
-        phone: tracker.phone
-      });
-      maybeFinalizeBatchReport(tracker.batchReport);
-    }
   } else if (ackType === 'read' && tracker.status !== 'read') {
-    const wasPending = tracker.status === 'sent';
     tracker.status = 'read';
     if (tracker.timer) {
       clearTimeout(tracker.timer);
@@ -370,15 +426,6 @@ async function handleDeliveryAck(msgId, ackType) {
     addLog(`[DIBACA ✓✓] ${tracker.studentName} (${formatWaLocal(tracker.phone)}) — ${tracker.context}`);
     if (tracker.logId) {
       await updateWaLog(tracker.logId, { status: 'read', response_detail: detail });
-    }
-    if (tracker.batchReport && wasPending) {
-      tracker.batchReport.pendingMsgIds.delete(msgId);
-      tracker.batchReport.delivered.push({
-        studentName: tracker.studentName,
-        studentClass: tracker.studentClass,
-        phone: tracker.phone
-      });
-      maybeFinalizeBatchReport(tracker.batchReport);
     }
   }
 }
@@ -580,16 +627,6 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
   let failedCount = 0;
   let skippedNoWa = 0;
   let dummySentAlready = false;
-  const batchReport = {
-    sentDate: todayStr,
-    sendingDone: false,
-    reported: false,
-    pendingMsgIds: new Set(),
-    delivered: [],
-    undelivered: [],
-    failed: [],
-    hardTimer: null
-  };
 
   try {
     const [profiles, tasks, subs, waCfg, colsRows, ckRows] = await Promise.all([
@@ -773,7 +810,7 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
           studentClass: s.class_name || '',
           context: isDummyMode ? 'Tes Dummy Pengingat WA' : 'Pengingat Deadline WA',
           logId,
-          batchReport: isDummyMode ? null : batchReport,
+          deferBatchReport: !isDummyMode,
           skipAdminAlert: isDummyMode
         });
       } catch (err) {
@@ -790,14 +827,6 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
           status: 'failed',
           response_detail: `❌ ${err.message}`
         });
-        if (!isDummyMode) {
-          batchReport.failed.push({
-            studentName: s.full_name || 'Siswa',
-            studentClass: s.class_name || '',
-            phone,
-            reason: err.message
-          });
-        }
       }
 
       if (!isDummyMode) {
@@ -826,14 +855,10 @@ async function runDeadlineReminderJob(source = 'cron', options = {}) {
     lastRunSummary = { ...result, at: new Date().toISOString(), source };
     addLog(`Selesai (${source}): ${sentCount} terkirim, ${failedCount} gagal, ${skippedNoWa} tanpa WA (dari ${eligibleStudents} siswa memenuhi syarat).`);
 
-    // Finalisasi laporan Centang 2 ke nomor Admin (081259699623) jika bukan Mode Dummy
+    // Laporan rekap Centang 2 ke Admin (081259699623) dikirim terjadwal pukul 09:00 WIB (pemantauan Centang 2 aktif 8 jam)
     if (!isDummyMode && (sentCount > 0 || failedCount > 0)) {
-      batchReport.sendingDone = true;
-      batchReport.hardTimer = setTimeout(() => {
-        batchReport.pendingMsgIds.clear();
-        maybeFinalizeBatchReport(batchReport);
-      }, DELIVERY_WAIT_MS + 10000);
-      maybeFinalizeBatchReport(batchReport);
+      const trackHours = Math.round(DELIVERY_TRACK_TTL_MS / 3600000);
+      addLog(`📊 Pemantauan Centang 2 aktif ${trackHours} jam. Laporan rekap akan dikirim otomatis ke ${formatWaLocal(ALERT_ADMIN_PHONE)} pukul 09:00 WIB.`);
     }
     return result;
   } catch (err) {
@@ -1397,6 +1422,7 @@ function renderDashboardHtml() {
       <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
         <span class="pill" id="phonePill">Nomor WA: -</span>
         <span class="pill" id="cronPill">Jadwal: ${CRON_SCHEDULE} WIB</span>
+        <span class="pill" style="background:#ede9fe;color:#5b21b6;">📊 Laporan Admin (${formatWaLocal(ALERT_ADMIN_PHONE)}): 09:00 WIB • Pantau Centang 2: ${Math.round(DELIVERY_TRACK_TTL_MS / 3600000)} Jam</span>
         <span class="pill" style="background:#fef3c7;color:#92400e;">🛡️ Mode Ekstra Aman: ${Math.round(SEND_DELAY_MIN_MS / 1000)}–${Math.round(SEND_DELAY_MAX_MS / 1000)} dtk + Istirahat ${Math.round(COOLDOWN_MS / 60000)} mnt / ${COOLDOWN_EVERY} pesan</span>
         <span class="pill" style="background:#dcfce7;color:#15803d;">💬 Auto-Reply Kata Kunci: ${AUTO_REPLY_ENABLED ? 'AKTIF (menu, cek, cek &lt;nama&gt;, tugas)' : 'NONAKTIF'}</span>
         <span class="pill" style="background:#f1f5f9;color:#334155;">🔒 Panel Terkunci Password</span>
@@ -1611,6 +1637,11 @@ app.post('/api/run-now', requirePanelAuth, async (_req, res) => {
   res.status(result.ok ? 200 : 500).json(result);
 });
 
+app.post('/api/send-admin-report', requirePanelAuth, async (_req, res) => {
+  const result = await sendScheduledAdminDeliveryReport('local_ui_manual');
+  res.status(result.ok ? 200 : 500).json(result);
+});
+
 app.post('/api/logout', requirePanelAuth, async (_req, res) => {
   try {
     if (sock) {
@@ -1703,11 +1734,19 @@ app.post('/run-deadline-check', verifySecret, async (_req, res) => {
   return res.status(result.ok ? 200 : 500).json(result);
 });
 
-// ==================== CRON HARIAN JAM 07:00 WIB ====================
+// ==================== CRON HARIAN JAM 07:00 WIB & LAPORAN ADMIN JAM 09:00 WIB ====================
 cron.schedule(
   CRON_SCHEDULE,
   () => {
     runDeadlineReminderJob('cron_07_wib');
+  },
+  { timezone: 'Asia/Jakarta' }
+);
+
+cron.schedule(
+  ADMIN_REPORT_CRON,
+  () => {
+    sendScheduledAdminDeliveryReport('cron_09_wib');
   },
   { timezone: 'Asia/Jakarta' }
 );
@@ -1852,6 +1891,6 @@ app.listen(PORT, '127.0.0.1', () => {
       ? `AniTrack WA Bot aktif di http://127.0.0.1:${PORT} (terkunci password untuk user "${PANEL_USER}")`
       : 'AniTrack WA Bot aktif dalam MODE SENYAP PENUH (panel web dinonaktifkan).'
   );
-  addLog(`Jadwal otomatis aktif: "${CRON_SCHEDULE}" (Asia/Jakarta / WIB)`);
+  addLog(`Jadwal otomatis aktif: Pengingat "${CRON_SCHEDULE}" & Laporan Admin "${ADMIN_REPORT_CRON}" (Asia/Jakarta / WIB) • Pantau Centang 2: ${Math.round(DELIVERY_TRACK_TTL_MS / 3600000)} jam`);
   startWhatsAppSocket();
 });
