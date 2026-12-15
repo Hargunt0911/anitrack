@@ -23,7 +23,8 @@ const {
   default: makeWASocket,
   useMultiFileAuthState,
   DisconnectReason,
-  fetchLatestBaileysVersion
+  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion
 } = require('@whiskeysockets/baileys');
 
 const PORT = Number(process.env.PORT || 3001);
@@ -385,7 +386,7 @@ async function sendWhatsAppMessageTracked(rawPhone, text, withTyping = true) {
 
   // Cek apakah nomor benar-benar terdaftar di WhatsApp sebelum mengirim
   try {
-    const check = await sock.onWhatsApp(jid);
+    const check = await sock.onWhatsApp(phone);
     if (Array.isArray(check) && check.length > 0 && check[0]?.exists === false) {
       throw new Error(`Nomor ${formatWaLocal(phone)} tidak terdaftar di WhatsApp`);
     }
@@ -1197,7 +1198,10 @@ async function startWhatsAppSocket() {
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
     let version;
     try {
-      const latest = await fetchLatestBaileysVersion();
+      let latest = await fetchLatestWaWebVersion({}).catch(() => null);
+      if (!latest || !Array.isArray(latest.version)) {
+        latest = await fetchLatestBaileysVersion();
+      }
       version = latest.version;
     } catch (netErr) {
       waStatus = 'close';
@@ -1210,7 +1214,7 @@ async function startWhatsAppSocket() {
       version,
       auth: state,
       logger: pino({ level: 'silent' }),
-      browser: ['AniTrack SMKN 4 Malang', 'Chrome', '1.0.0'],
+      browser: ['Ubuntu', 'Chrome', '20.0.0'],
       syncFullHistory: false
     });
 
