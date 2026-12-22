@@ -1207,7 +1207,7 @@
         </nav>
     </div>
 
-    <script src="./anitrack-core.js?v=20261222f"></script>
+    <script src="./anitrack-core.js?v=20261222g"></script>
     <script>
             (function () {
                 const A = window.AniTrack;
@@ -1218,15 +1218,25 @@
 
                 const TAB_TITLES = { overview: 'Dashboard', materials: 'Materi Ajar', tasks: 'Daily Task', projects: 'Project Tracker', 'project-update': 'Project Update', profile: 'Akun Saya' };
                 const TAB_STORAGE_KEY = 'anitrack_active_tab_student';
+                const STU_PROJ_VIEW_KEY = 'anitrack_proj_view_student';
                 let activeTab = 'tasks';
                 let hasExplicitTab = false;
+                let studentProjectViewMode = 'list';
                 try {
-                    const hashTab = (window.location?.hash || '').replace(/^#/, '').trim();
-                    const savedTab = sessionStorage.getItem(TAB_STORAGE_KEY) || '';
+                    const rawHash = (window.location?.hash || '').replace(/^#/, '').trim();
+                    const hashParts = rawHash ? rawHash.split('/').filter(Boolean) : [];
+                    const hashTab = hashParts[0] || '';
+                    const savedTab = sessionStorage.getItem(TAB_STORAGE_KEY) || localStorage.getItem(TAB_STORAGE_KEY) || '';
                     const candidate = hashTab || savedTab;
                     if (candidate && TAB_TITLES[candidate]) {
                         activeTab = candidate;
                         hasExplicitTab = true;
+                    }
+                    if (hashTab === 'projects' && hashParts[1] === 'timeline') {
+                        studentProjectViewMode = 'timeline';
+                    } else if (activeTab === 'projects') {
+                        const savedView = sessionStorage.getItem(STU_PROJ_VIEW_KEY) || localStorage.getItem(STU_PROJ_VIEW_KEY) || '';
+                        if (savedView === 'timeline') studentProjectViewMode = 'timeline';
                     }
                 } catch { /* ignore */ }
                 let hasFilledDailyTaskToday = false;
@@ -1353,6 +1363,21 @@
                     document.getElementById(`tab-${effectiveTab}`)?.classList.remove('hidden');
                 }
 
+                function persistStudentNavState() {
+                    try {
+                        sessionStorage.setItem(TAB_STORAGE_KEY, activeTab);
+                        localStorage.setItem(TAB_STORAGE_KEY, activeTab);
+                        sessionStorage.setItem(STU_PROJ_VIEW_KEY, studentProjectViewMode);
+                        localStorage.setItem(STU_PROJ_VIEW_KEY, studentProjectViewMode);
+                        const nextHash = (activeTab === 'projects' && studentProjectViewMode === 'timeline')
+                            ? '#projects/timeline'
+                            : `#${activeTab}`;
+                        if (window.history?.replaceState && window.location?.hash !== nextHash) {
+                            window.history.replaceState(null, '', nextHash);
+                        }
+                    } catch { /* ignore */ }
+                }
+
                 window.switchTab = function (tab) {
                     if (isLocked() && tab !== 'tasks') {
                         if (!hasWhatsappNumber()) {
@@ -1375,10 +1400,7 @@
                     if (tab !== 'materials' && currentPlayerMaterialId) closeMaterialPlayer(false);
                     activeTab = tab;
                     hasExplicitTab = true;
-                    try {
-                        sessionStorage.setItem(TAB_STORAGE_KEY, tab);
-                        if (window.history?.replaceState) window.history.replaceState(null, '', `#${tab}`);
-                    } catch { /* ignore */ }
+                    persistStudentNavState();
                     paintTabs();
                     if (window.innerWidth < 1024) window.toggleMobileSidebar(false);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2921,7 +2943,6 @@
                     loadStudentProjects();
                 };
 
-                let studentProjectViewMode = 'list';
                 window.setStudentProjectViewMode = function (mode) {
                     studentProjectViewMode = mode === 'timeline' ? 'timeline' : 'list';
                     document.getElementById('studentProjectsListPanel')?.classList.toggle('hidden', studentProjectViewMode !== 'list');
@@ -2930,6 +2951,7 @@
                     const btnTl = document.getElementById('stuProjViewTimelineBtn');
                     if (btnList) btnList.className = `px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${studentProjectViewMode === 'list' ? 'bg-[#0095FF] text-white shadow-blueGlow' : 'bg-[#F3F6FB] text-slate-600 hover:bg-[#EAF4FF]'}`;
                     if (btnTl) btnTl.className = `px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${studentProjectViewMode === 'timeline' ? 'bg-[#0095FF] text-white shadow-blueGlow' : 'bg-[#F3F6FB] text-slate-600 hover:bg-[#EAF4FF]'}`;
+                    persistStudentNavState();
                     if (studentProjectViewMode === 'timeline' && studentTimelineCtrl) studentTimelineCtrl.render();
                 };
 
@@ -2968,6 +2990,9 @@
                 paintProfile();
                 updateStudentHeaderBadges();
                 updateGateVisuals();
+                if (studentProjectViewMode === 'timeline') {
+                    window.setStudentProjectViewMode('timeline');
+                }
                 A.syncFreshProfile(currentUser.id, (fresh) => {
                     currentUser = fresh;
                     paintProfile();

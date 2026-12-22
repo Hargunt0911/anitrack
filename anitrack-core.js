@@ -6530,13 +6530,29 @@
         if (!currentUser) return null;
 
         const TAB_STORAGE_KEY = `anitrack_active_tab_${expectedRole}`;
+        const PROJ_VIEW_STORAGE_KEY = `anitrack_proj_view_${expectedRole}`;
+        const PROJ_STU_STORAGE_KEY = `anitrack_proj_stu_${expectedRole}`;
         let activeTab = 'overview';
+        let initialProjViewMode = 'list';
+        let initialTimelineStuId = '';
         try {
-            const hashTab = (global.location?.hash || '').replace(/^#/, '').trim();
-            const savedTab = sessionStorage.getItem(TAB_STORAGE_KEY) || '';
+            const rawHash = (global.location?.hash || '').replace(/^#/, '').trim();
+            const hashParts = rawHash ? rawHash.split('/').filter(Boolean) : [];
+            const hashTab = hashParts[0] || '';
+            const savedTab = sessionStorage.getItem(TAB_STORAGE_KEY) || localStorage.getItem(TAB_STORAGE_KEY) || '';
             const candidate = hashTab || savedTab;
             if (candidate && document.getElementById(`tab-${candidate}`)) {
                 activeTab = candidate;
+            }
+            if (hashTab === 'projects' && hashParts[1] === 'timeline') {
+                initialProjViewMode = 'timeline';
+                if (hashParts[2]) initialTimelineStuId = decodeURIComponent(hashParts[2]);
+            } else if (activeTab === 'projects') {
+                const savedView = sessionStorage.getItem(PROJ_VIEW_STORAGE_KEY) || localStorage.getItem(PROJ_VIEW_STORAGE_KEY) || '';
+                if (savedView === 'timeline') {
+                    initialProjViewMode = 'timeline';
+                    initialTimelineStuId = sessionStorage.getItem(PROJ_STU_STORAGE_KEY) || localStorage.getItem(PROJ_STU_STORAGE_KEY) || '';
+                }
             }
         } catch { /* ignore */ }
         let globalSearchTerm = '';
@@ -6628,15 +6644,32 @@
             onTabChange(activeTab);
         }
 
+        function persistStaffNavigationState() {
+            try {
+                sessionStorage.setItem(TAB_STORAGE_KEY, activeTab);
+                localStorage.setItem(TAB_STORAGE_KEY, activeTab);
+                const curMode = typeof staffProjectViewMode !== 'undefined' ? staffProjectViewMode : initialProjViewMode;
+                const curStu = typeof staffTimelineState !== 'undefined' ? (staffTimelineState.selectedStudentId || '') : initialTimelineStuId;
+                sessionStorage.setItem(PROJ_VIEW_STORAGE_KEY, curMode);
+                localStorage.setItem(PROJ_VIEW_STORAGE_KEY, curMode);
+                sessionStorage.setItem(PROJ_STU_STORAGE_KEY, curStu);
+                localStorage.setItem(PROJ_STU_STORAGE_KEY, curStu);
+                let nextHash = `#${activeTab}`;
+                if (activeTab === 'projects' && curMode === 'timeline') {
+                    nextHash = curStu ? `#projects/timeline/${encodeURIComponent(curStu)}` : '#projects/timeline';
+                }
+                if (global.history?.replaceState && global.location?.hash !== nextHash) {
+                    global.history.replaceState(null, '', nextHash);
+                }
+            } catch { /* ignore */ }
+        }
+
         global.switchTab = function (tab) {
             if (tab !== 'materials' && currentPlayerMaterialId) {
                 closeMaterialPlayer(false);
             }
             activeTab = tab;
-            try {
-                sessionStorage.setItem(TAB_STORAGE_KEY, tab);
-                if (global.history?.replaceState) global.history.replaceState(null, '', `#${tab}`);
-            } catch { /* ignore */ }
+            persistStaffNavigationState();
             paintTabs();
             if (global.innerWidth < 1024) global.toggleMobileSidebar(false);
             global.scrollTo({ top: 0, behavior: 'smooth' });
@@ -12805,9 +12838,9 @@
         };
 
         // ==================== SUB-TAB SCHEDULE TIMELINE DI DALAM PROJECT TRACKER (GURU/ADMIN) ====================
-        let staffProjectViewMode = 'list'; // 'list' | 'timeline'
+        let staffProjectViewMode = initialProjViewMode; // 'list' | 'timeline'
         const staffTimelineState = {
-            selectedStudentId: '',
+            selectedStudentId: initialTimelineStuId,
             classFilter: '',
             subconcFilter: '',
             statusFilter: '',
@@ -12846,6 +12879,7 @@
             if (btnTl) {
                 btnTl.className = `px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${staffProjectViewMode === 'timeline' ? 'bg-[#0095FF] text-white shadow-blueGlow' : 'bg-[#F3F6FB] text-slate-600 hover:bg-[#EAF4FF]'}`;
             }
+            persistStaffNavigationState();
             if (staffProjectViewMode === 'timeline') renderStaffTimelines();
         };
 
@@ -12880,6 +12914,10 @@
             const stuList = projectDataCache.studentList || [];
 
             if (staffTimelineState.selectedStudentId) {
+                if (!stuList.length) {
+                    box.innerHTML = `<div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-10 text-center text-sm text-slate-400">Memuat Schedule Timeline siswa...</div>`;
+                    return;
+                }
                 const stu = stuList.find((s) => s.id === staffTimelineState.selectedStudentId);
                 if (stu) {
                     const rows = getStaffTimelineRows(stu);
@@ -13002,6 +13040,7 @@
 
         global.selectStaffTimelineStudent = (studentId) => {
             staffTimelineState.selectedStudentId = studentId || '';
+            persistStaffNavigationState();
             renderStaffTimelines();
             global.scrollTo({ top: 0, behavior: 'smooth' });
         };
@@ -13039,6 +13078,11 @@
         applyRoleRestrictionsUI();
         updateMentorWaBanner();
         paintTabs();
+        if (staffProjectViewMode === 'timeline') {
+            global.setStaffProjectViewMode('timeline');
+        } else {
+            persistStaffNavigationState();
+        }
         syncFreshProfile(currentUser.id, (fresh) => {
             currentUser = fresh;
             paintProfile();
