@@ -5060,33 +5060,155 @@
             </div>`;
     }
 
+    function exportAccTimelineXlsx(student, rows = []) {
+        const list = rows || [];
+        if (!list.length) {
+            showToast('Belum ada tugas project di Schedule Timeline untuk diekspor.');
+            return;
+        }
+        const safeName = String(student?.full_name || 'Siswa').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Siswa';
+        const stamp = getJakartaYmd(new Date()) || 'export';
+
+        const detailRows = list.map((r, idx) => {
+            const dur = r.dueYmd ? Math.max(1, diffDaysYmd(r.startYmd, r.dueYmd) + 1) : '';
+            return {
+                No: idx + 1,
+                Tahap: r.task.pipeline_stage || '-',
+                'Tugas Project': r.task.title || '-',
+                'Tanggal Mulai': r.startYmd || '-',
+                'Deadline Guru': r.dueYmd || '-',
+                'Durasi (Hari)': dur,
+                'Status ACC Guru': r.isAcc ? 'Sudah ACC' : 'Belum ACC',
+                'Status Timeline': r.stateLabel,
+                'Keterangan': r.isLate ? 'Terlambat' : (r.isStudentDone ? 'Selesai Tepat Waktu' : 'Aktif'),
+                'Catatan Siswa': r.sub?.student_notes || '',
+                'Catatan Guru': stripFeedbackImageTags(r.sub?.mentor_feedback || '')
+            };
+        });
+
+        // Fallback CSV jika SheetJS tidak termuat (misal offline)
+        if (!global.XLSX) {
+            const headers = Object.keys(detailRows[0]);
+            const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+            const csvLines = [headers.map(csvEscape).join(','), ...detailRows.map((row) => headers.map((h) => csvEscape(row[h])).join(','))];
+            const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Schedule-Timeline_${safeName}_${stamp}.csv`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast('Schedule Timeline diekspor ke CSV ✓');
+            return;
+        }
+
+        const wb = global.XLSX.utils.book_new();
+        const ws1 = global.XLSX.utils.json_to_sheet(detailRows);
+        ws1['!cols'] = [
+            { wch: 5 }, { wch: 16 }, { wch: 34 }, { wch: 14 }, { wch: 14 },
+            { wch: 13 }, { wch: 14 }, { wch: 24 }, { wch: 18 }, { wch: 28 }, { wch: 28 }
+        ];
+        global.XLSX.utils.book_append_sheet(wb, ws1, 'Schedule Timeline');
+
+        // Sheet 2: Grid Mingguan (W1, W2, W3...) ala Spreadsheet Produksi Animasi
+        const todayMs = parseYmdUtcMs(getJakartaYmd(new Date()));
+        const allMs = [];
+        list.forEach((r) => {
+            const s = parseYmdUtcMs(r.startYmd);
+            const e = parseYmdUtcMs(r.endYmd);
+            if (s !== null) allMs.push(s);
+            if (e !== null) allMs.push(e);
+        });
+        const minRaw = allMs.length ? Math.min(...allMs) : todayMs;
+        const maxRaw = allMs.length ? Math.max(...allMs) : (todayMs + 28 * 86400000);
+        const dMin = new Date(minRaw);
+        const dow = (dMin.getUTCDay() + 6) % 7;
+        const week0Ms = Date.UTC(dMin.getUTCFullYear(), dMin.getUTCMonth(), dMin.getUTCDate() - dow);
+        const weekCount = Math.min(26, Math.max(4, Math.ceil((maxRaw - week0Ms + 86400000) / (7 * 86400000))));
+        const weeks = [];
+        for (let w = 0; w < weekCount; w++) {
+            const ws = week0Ms + w * 7 * 86400000;
+            const we = ws + 7 * 86400000;
+            const sLbl = formatShortDayMonth(new Date(ws).toISOString().slice(0, 10));
+            weeks.push({ key: `W${w + 1} (${sLbl})`, startMs: ws, endMs: we });
+        }
+
+        const gridRows = list.map((r, idx) => {
+            const sMs = parseYmdUtcMs(r.startYmd) ?? todayMs;
+            const eMs = (parseYmdUtcMs(r.endYmd) ?? sMs) + 86400000;
+            const rec = {
+                No: idx + 1,
+                Tahap: r.task.pipeline_stage || '-',
+                'Tugas Project': r.task.title || '-',
+                Mulai: r.startYmd || '-',
+                Deadline: r.dueYmd || '-'
+            };
+            weeks.forEach((wk) => {
+                const overlaps = sMs < wk.endMs && eMs > wk.startMs;
+                rec[wk.key] = overlaps ? (r.isStudentDone ? '✓' : (r.isAcc ? 'ACC' : '■')) : '';
+            });
+            rec.Status = r.stateLabel;
+            return rec;
+        });
+
+        const ws2 = global.XLSX.utils.json_to_sheet(gridRows);
+        ws2['!cols'] = [{ wch: 5 }, { wch: 15 }, { wch: 30 }, { wch: 12 }, { wch: 12 }, ...weeks.map(() => ({ wch: 12 })), { wch: 20 }];
+        global.XLSX.utils.book_append_sheet(wb, ws2, 'Grid Mingguan');
+
+        global.XLSX.writeFile(wb, `Schedule-Timeline_${safeName}_${stamp}.xlsx`);
+        showToast('Schedule Timeline berhasil diekspor ke Excel (.xlsx) ✓');
+    }
+
     function printAccTimelinePdf(student, rows = []) {
         const m = computeTimelineMetrics(rows);
         const win = global.open('', '_blank', 'width=1024,height=760');
         if (!win) { showToast('Izinkan pop-up browser untuk mencetak Schedule Timeline.'); return; }
-        const trHtml = (rows || []).map((r, idx) => `
+        const allMs = [];
+        (rows || []).forEach((r) => {
+            const s = parseYmdUtcMs(r.startYmd);
+            const e = parseYmdUtcMs(r.endYmd);
+            if (s !== null) allMs.push(s);
+            if (e !== null) allMs.push(e);
+        });
+        const minMs = allMs.length ? Math.min(...allMs) : Date.now();
+        const maxMs = allMs.length ? Math.max(...allMs) + 86400000 : (minMs + 14 * 86400000);
+        const spanMs = Math.max(86400000, maxMs - minMs);
+
+        const trHtml = (rows || []).map((r, idx) => {
+            const sMs = parseYmdUtcMs(r.startYmd) ?? minMs;
+            const eMs = (parseYmdUtcMs(r.endYmd) ?? sMs) + 86400000;
+            const leftPct = Math.max(0, Math.min(96, ((sMs - minMs) / spanMs) * 100));
+            const widthPct = Math.max(5, Math.min(100 - leftPct, ((eMs - sMs) / spanMs) * 100));
+            return `
             <tr>
                 <td style="text-align:center;">${idx + 1}</td>
                 <td><strong>${esc(r.task.pipeline_stage || '-')}</strong></td>
                 <td>
                     <strong>${esc(r.task.title)}</strong>
+                    ${r.sub?.student_notes ? `<div style="font-size:10px;color:#0369A1;">Catatan Siswa: ${esc(r.sub.student_notes)}</div>` : ''}
                     ${r.sub?.mentor_feedback ? `<div style="font-size:10px;color:#BE123C;">Catatan Guru: ${esc(stripFeedbackImageTags(r.sub.mentor_feedback))}</div>` : ''}
                 </td>
-                <td style="text-align:center;white-space:nowrap;font-weight:700;">${r.dueYmd ? formatDateOnly(r.dueYmd) : '—'}</td>
-                <td style="text-align:center;font-weight:700;">${r.isAcc ? '✅ Sudah ACC' : '🔒 Belum ACC'}</td>
+                <td style="text-align:center;white-space:nowrap;">${r.startYmd ? formatShortDayMonth(r.startYmd) : '—'} – <strong>${r.dueYmd ? formatDateOnly(r.dueYmd) : '—'}</strong></td>
+                <td style="width:170px;">
+                    <div style="position:relative;height:14px;background:#F1F5F9;border-radius:4px;overflow:hidden;">
+                        <div style="position:absolute;top:0;bottom:0;left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%;background:${r.fillColor};border-radius:4px;"></div>
+                    </div>
+                </td>
+                <td style="text-align:center;font-weight:700;">${r.isAcc ? '✅ ACC' : '🔒 Belum'}</td>
                 <td style="text-align:center;font-weight:700;">${esc(r.stateLabel)}</td>
-            </tr>`).join('');
+            </tr>`;
+        }).join('');
 
         win.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Schedule Timeline — ${esc(student?.full_name || 'Siswa')}</title>
             <style>
-                body { font-family: 'Segoe UI', Arial, sans-serif; color: #0F172A; margin: 24px; font-size: 12px; }
+                body { font-family: 'Segoe UI', Arial, sans-serif; color: #0F172A; margin: 24px; font-size: 11.5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
                 h1 { font-size: 18px; margin: 0 0 4px; }
-                .meta { color: #475569; margin-bottom: 14px; font-size: 11.5px; }
+                .meta { color: #475569; margin-bottom: 14px; font-size: 11px; }
                 .box { background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
                 table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-                th, td { border: 1px solid #CBD5E1; padding: 7px 8px; vertical-align: top; }
-                th { background: #EFF6FF; text-align: left; font-size: 11px; text-transform: uppercase; }
-                @media print { body { margin: 12px; } .no-print { display: none; } }
+                th, td { border: 1px solid #CBD5E1; padding: 6px 8px; vertical-align: middle; }
+                th { background: #EFF6FF; text-align: left; font-size: 10.5px; text-transform: uppercase; }
+                @media print { body { margin: 10px; } .no-print { display: none; } }
             </style></head><body>
             <div class="no-print" style="margin-bottom:12px;text-align:right;">
                 <button onclick="window.print()" style="padding:8px 16px;background:#0095FF;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;">🖨️ Cetak / Simpan PDF</button>
@@ -5105,14 +5227,15 @@
             </div>
             <table>
                 <thead><tr>
-                    <th style="width:30px;text-align:center;">No</th>
-                    <th style="width:110px;">Tahap</th>
+                    <th style="width:28px;text-align:center;">No</th>
+                    <th style="width:100px;">Tahap</th>
                     <th>Tugas Project</th>
-                    <th style="width:98px;text-align:center;">Deadline Guru</th>
-                    <th style="width:105px;text-align:center;">Status ACC</th>
-                    <th style="width:130px;text-align:center;">Status Timeline</th>
+                    <th style="width:140px;text-align:center;">Jadwal (Mulai – DL)</th>
+                    <th style="width:170px;text-align:center;">Visual Gantt</th>
+                    <th style="width:74px;text-align:center;">ACC</th>
+                    <th style="width:120px;text-align:center;">Status</th>
                 </tr></thead>
-                <tbody>${trHtml || '<tr><td colspan="6" style="text-align:center;color:#64748B;">Belum ada tugas project.</td></tr>'}</tbody>
+                <tbody>${trHtml || '<tr><td colspan="7" style="text-align:center;color:#64748B;">Belum ada tugas project.</td></tr>'}</tbody>
             </table>
         </body></html>`);
         win.document.close();
@@ -5170,9 +5293,13 @@
                             <button type="button" onclick="${prefix}_setViewMode('gantt')" class="px-2.5 py-1.5 rounded-lg cursor-pointer ${viewMode === 'gantt' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">📊 Gantt</button>
                             <button type="button" onclick="${prefix}_setViewMode('list')" class="px-2.5 py-1.5 rounded-lg cursor-pointer ${viewMode === 'list' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">📋 Daftar</button>
                         </div>
-                        <button type="button" onclick="${prefix}_printPdf()" title="Cetak / Simpan PDF"
-                            class="w-8 h-8 rounded-xl bg-[#F3F6FB] hover:bg-[#E2E8F0] text-slate-600 text-xs font-bold flex items-center justify-center transition cursor-pointer">
-                            🖨️
+                        <button type="button" onclick="${prefix}_exportXlsx()" title="Export ke Excel (.xlsx)"
+                            class="px-2.5 h-8 rounded-xl bg-[#E2F5F2] hover:bg-[#16A34A] text-[#15803D] hover:text-white text-[11px] font-extrabold flex items-center gap-1 transition cursor-pointer">
+                            📊 Excel
+                        </button>
+                        <button type="button" onclick="${prefix}_printPdf()" title="Export / Cetak PDF"
+                            class="px-2.5 h-8 rounded-xl bg-[#F3F6FB] hover:bg-[#0095FF] text-slate-600 hover:text-white text-[11px] font-extrabold flex items-center gap-1 transition cursor-pointer">
+                            🖨️ PDF
                         </button>
                     </div>
                 </div>
@@ -5246,6 +5373,7 @@
         global.stuTl_setStageFilter = (st) => { uiState.stageFilter = st; render(); };
         global.stuTl_setViewMode = (vm) => { uiState.viewMode = vm; render(); };
         global.stuTl_printPdf = () => { printAccTimelinePdf(getStudent(), getRows()); };
+        global.stuTl_exportXlsx = () => { exportAccTimelineXlsx(getStudent(), getRows()); };
         global.stuTl_openDetail = (taskId) => {
             const row = getRows().find((r) => r.task.id === taskId);
             if (row) openTimelineTaskDetailModal(row, { prefix: 'stuTl', isStaff: false });
@@ -12847,6 +12975,11 @@
             if (!stu) return;
             printAccTimelinePdf(stu, getStaffSelectedStudentRows(stu));
         };
+        global.staffTl_exportXlsx = () => {
+            const stu = (staffTimelineState.students || []).find((s) => s.id === staffTimelineState.selectedStudentId);
+            if (!stu) return;
+            exportAccTimelineXlsx(stu, getStaffSelectedStudentRows(stu));
+        };
         global.staffTl_openDetail = (taskId) => {
             const stu = (staffTimelineState.students || []).find((s) => s.id === staffTimelineState.selectedStudentId);
             if (!stu) return;
@@ -13302,6 +13435,8 @@
         computeProjectScheduleRows,
         computeTimelineMetrics,
         buildAccScheduleGanttHtml,
+        exportAccTimelineXlsx,
+        printAccTimelinePdf,
         renderStudentDashTimelineCard,
         initStudentTimelineController,
         openFeedbackHistoryModal,
