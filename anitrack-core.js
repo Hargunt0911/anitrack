@@ -543,10 +543,13 @@
         return out;
     }
 
+    const PROJECT_SCHEDULE_MAP_KEY = `${PROJECT_FILES_PREFIX}schedule_map`;
+
     function parseTaskFilesMap(rows) {
         const map = {};
         (rows || []).forEach((r) => {
             if (!r?.key || !r.key.startsWith(PROJECT_FILES_PREFIX)) return;
+            if (r.key === PROJECT_SCHEDULE_MAP_KEY) return;
             const taskId = r.key.slice(PROJECT_FILES_PREFIX.length);
             if (!taskId) return;
             try {
@@ -556,6 +559,47 @@
             } catch { /* ignore */ }
         });
         return map;
+    }
+
+    function parseTaskScheduleMap(rows) {
+        const row = (rows || []).find((r) => r?.key === PROJECT_SCHEDULE_MAP_KEY);
+        if (!row?.value) return {};
+        try {
+            const parsed = JSON.parse(row.value || '{}');
+            return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+        } catch {
+            return {};
+        }
+    }
+
+    async function loadTaskScheduleMap() {
+        try {
+            const { data } = await supabase
+                .from('app_settings')
+                .select('value')
+                .eq('key', PROJECT_SCHEDULE_MAP_KEY)
+                .maybeSingle();
+            if (!data?.value) return {};
+            const parsed = JSON.parse(data.value || '{}');
+            return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+        } catch {
+            return {};
+        }
+    }
+
+    async function saveTaskStartDate(taskId, startYmd) {
+        if (!taskId) return { ok: false };
+        const curMap = await loadTaskScheduleMap();
+        const clean = String(startYmd || '').trim().slice(0, 10);
+        if (clean) curMap[taskId] = clean;
+        else delete curMap[taskId];
+        const { error } = await supabase.from('app_settings').upsert({
+            key: PROJECT_SCHEDULE_MAP_KEY,
+            value: JSON.stringify(curMap),
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'key' });
+        if (error) return { ok: false, error: error.message };
+        return { ok: true, map: curMap };
     }
 
     function autoSplitMultiFileSpecs(task) {
@@ -2618,7 +2662,13 @@
     }
 
     // ==================== ANIBOT AI (GEMINI MENTOR & ASISTEN GURU) ====================
+    // Master saklar AniBot AI — ubah ke true jika ingin mengaktifkan kembali widget & tombol AI
+    const ANIBOT_FEATURE_ENABLED = false;
+
     async function callAniTrackAi(payload = {}) {
+        if (!ANIBOT_FEATURE_ENABLED) {
+            return { ok: false, error: 'Fitur AniBot AI sedang dinonaktifkan sementara.' };
+        }
         try {
             const tok = getSessionToken();
             if (!tok) return { ok: false, error: 'Silakan login ulang untuk menggunakan AniBot AI.' };
@@ -2646,6 +2696,7 @@
     }
 
     async function initAniBotWidget() {
+        if (!ANIBOT_FEATURE_ENABLED) return;
         const curU = getUser();
         if (!curU || !curU.id || !getSessionToken()) return;
         const pName = String(global.location?.pathname || '').toLowerCase();
@@ -4371,6 +4422,893 @@
         modal.classList.remove('hidden');
     }
 
+    // ==================== 7B. SCHEDULE TIMELINE TUGAS PROJECT (DEADLINE GURU + KUNCI ACC) ====================
+    const STUDENT_TIMELINE_PREFIX = 'student_timeline::';
+    const TIMELINE_STAGE_META = {
+        'Pre-Production': { barBg: '#F59E0B', pillCls: 'bg-[#FFF6D6] text-[#9A6F00] border-[#FDE68A]', dot: '#F59E0B', short: 'Pre-Prod' },
+        'Production': { barBg: '#0095FF', pillCls: 'bg-[#EAF4FF] text-[#0082E6] border-[#CBE5FF]', dot: '#0095FF', short: 'Production' },
+        'Post-Production': { barBg: '#8B5CF6', pillCls: 'bg-[#EEF2FF] text-[#5B21B6] border-[#DDD6FE]', dot: '#8B5CF6', short: 'Post-Prod' }
+    };
+
+    function addDaysToYmd(ymd, deltaDays) {
+        const ms = parseYmdUtcMs(ymd);
+        if (ms === null) return getJakartaYmd(new Date());
+        return new Date(ms + (Number(deltaDays || 0) * 86400000)).toISOString().slice(0, 10);
+    }
+
+    function diffDaysYmd(ymdA, ymdB) {
+        const a = parseYmdUtcMs(ymdA);
+        const b = parseYmdUtcMs(ymdB);
+        if (a === null || b === null) return 0;
+        return Math.round((b - a) / 86400000);
+    }
+
+    function formatShortDayMonth(ymd) {
+        if (!ymd) return '-';
+        const parts = String(ymd).slice(0, 10).split('-').map(Number);
+        if (parts.length !== 3 || parts.some(isNaN)) return String(ymd);
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        return `${String(parts[2]).padStart(2, '0')} ${months[parts[1] - 1] || ''}`;
+    }
+
+    function filterRelevantTasksForStudent(tasks = [], student = null) {
+        const sub = String(student?.sub_concentration || '').trim().toLowerCase();
+        return (tasks || []).filter((t) => {
+            const ts = String(t?.sub_concentration || '').trim().toLowerCase();
+            return !ts || ts === 'semua' || ts === 'umum' || (sub && ts === sub);
+        }).sort((a, b) => {
+            const da = a.due_date ? String(a.due_date).slice(0, 10) : '9999-99-99';
+            const db = b.due_date ? String(b.due_date).slice(0, 10) : '9999-99-99';
+            if (da !== db) return da.localeCompare(db);
+            return (STAGE_ORDER[a.pipeline_stage] ?? 9) - (STAGE_ORDER[b.pipeline_stage] ?? 9);
+        });
+    }
+
+    function normalizeTimelineAck(raw) {
+        let obj = raw;
+        if (typeof raw === 'string') {
+            try { obj = JSON.parse(raw); } catch { obj = {}; }
+        }
+        if (!obj || typeof obj !== 'object') obj = {};
+        const confirmed = (obj.confirmed_done && typeof obj.confirmed_done === 'object') ? { ...obj.confirmed_done } : {};
+        return {
+            confirmed_done: confirmed,
+            updated_at: obj.updated_at || ''
+        };
+    }
+
+    function getLocalTimelineAck(studentId) {
+        if (!studentId) return normalizeTimelineAck({});
+        try {
+            const raw = localStorage.getItem(`anitrack_tl_ack::${studentId}`);
+            return raw ? normalizeTimelineAck(raw) : normalizeTimelineAck({});
+        } catch {
+            return normalizeTimelineAck({});
+        }
+    }
+
+    function setLocalTimelineAck(studentId, ackObj) {
+        if (!studentId) return;
+        try {
+            localStorage.setItem(`anitrack_tl_ack::${studentId}`, JSON.stringify(normalizeTimelineAck(ackObj)));
+        } catch { /* ignore */ }
+    }
+
+    async function loadStudentTimelineAck(studentId) {
+        const localAck = getLocalTimelineAck(studentId);
+        if (!studentId) return localAck;
+        try {
+            const { data, error } = await supabase
+                .from('app_settings')
+                .select('value, updated_at')
+                .eq('key', `${STUDENT_TIMELINE_PREFIX}${studentId}`)
+                .maybeSingle();
+            if (error || !data?.value) return localAck;
+            const serverAck = normalizeTimelineAck(data.value);
+            if (!serverAck.updated_at && data.updated_at) serverAck.updated_at = data.updated_at;
+            setLocalTimelineAck(studentId, serverAck);
+            return serverAck;
+        } catch {
+            return localAck;
+        }
+    }
+
+    async function saveStudentTimelineAck(studentId, ackObj) {
+        if (!studentId) return { ok: false, error: 'ID siswa tidak valid.' };
+        const clean = normalizeTimelineAck(ackObj);
+        clean.updated_at = new Date().toISOString();
+        setLocalTimelineAck(studentId, clean);
+        try {
+            const { error } = await supabase.from('app_settings').upsert({
+                key: `${STUDENT_TIMELINE_PREFIX}${studentId}`,
+                value: JSON.stringify(clean),
+                updated_at: clean.updated_at
+            }, { onConflict: 'key' });
+            if (error) {
+                return { ok: true, localOnly: true, data: clean };
+            }
+            return { ok: true, localOnly: false, data: clean };
+        } catch {
+            return { ok: true, localOnly: true, data: clean };
+        }
+    }
+
+    function computeProjectScheduleRows(tasks = [], subMap = {}, ackObj = {}, todayYmd = getJakartaYmd(new Date()), opts = {}) {
+        const ack = normalizeTimelineAck(ackObj);
+        const scheduleMap = (opts && opts.scheduleMap && typeof opts.scheduleMap === 'object') ? opts.scheduleMap : {};
+        const projUpdateByTaskId = {};
+        if (opts && opts.student && opts.checklistColsMap) {
+            try {
+                const summary = getStudentProjectUpdateGroups(opts.student, tasks || [], opts.checklistColsMap, opts.checklistRowData || {});
+                (summary.groups || []).forEach((g) => {
+                    if (!g.taskId) return;
+                    const cols = g.cols || [];
+                    let wipCount = 0;
+                    let revCount = 0;
+                    cols.forEach((c) => {
+                        const st = normalizeChecklistStatus(g.entry?.items?.[c]);
+                        if (st === 'wip') wipCount++;
+                        else if (st === 'revisi') revCount++;
+                    });
+                    projUpdateByTaskId[g.taskId] = {
+                        total: cols.length,
+                        done: Number(g.doneCount || 0),
+                        wip: wipCount,
+                        revisi: revCount,
+                        pct: Number(g.pct || 0),
+                        hasData: Boolean(g.hasData)
+                    };
+                });
+            } catch { /* ignore */ }
+        }
+
+        let prevDueYmd = '';
+        return (tasks || []).map((t) => {
+            const dueYmd = t.due_date ? String(t.due_date).slice(0, 10) : '';
+            const endYmd = dueYmd || todayYmd;
+            const customStart = String(scheduleMap[t.id] || '').trim().slice(0, 10);
+            const hasCustomStart = Boolean(customStart && parseYmdUtcMs(customStart) !== null && customStart <= endYmd);
+            let startYmd = '';
+            if (hasCustomStart) {
+                startYmd = customStart;
+                if (dueYmd) prevDueYmd = dueYmd;
+            } else if (dueYmd) {
+                if (prevDueYmd && prevDueYmd < dueYmd && diffDaysYmd(prevDueYmd, dueYmd) <= 18) {
+                    startYmd = addDaysToYmd(prevDueYmd, 1);
+                } else if (t.created_at) {
+                    const createdYmd = String(t.created_at).slice(0, 10);
+                    const gap = diffDaysYmd(createdYmd, dueYmd);
+                    if (gap >= 2 && gap <= 14) startYmd = createdYmd;
+                    else startYmd = addDaysToYmd(dueYmd, -7);
+                } else {
+                    startYmd = addDaysToYmd(dueYmd, -7);
+                }
+                if (startYmd > dueYmd) startYmd = addDaysToYmd(dueYmd, -3);
+                prevDueYmd = dueYmd;
+            } else {
+                startYmd = addDaysToYmd(endYmd, -5);
+            }
+
+            const sub = subMap[t.id] || null;
+            const subStatus = sub?.status || 'belum_mulai';
+            const isAcc = subStatus === 'selesai';
+            const confirmedAt = isAcc ? (ack.confirmed_done?.[t.id] || '') : '';
+            const isStudentDone = Boolean(isAcc && confirmedAt);
+            const isLate = !isAcc && Boolean(dueYmd) && dueYmd < todayYmd;
+
+            let stateKey = 'belum';
+            let stateLabel = 'Belum Selesai';
+            let stateShort = 'Belum';
+            let barColor = isLate ? '#E11D48' : '#94A3B8';
+            let fillColor = isLate ? '#BE123C' : '#64748B';
+            let barPct = isLate ? 100 : 12;
+
+            if (isStudentDone) {
+                stateKey = 'done';
+                stateLabel = 'Selesai (ACC Guru)';
+                stateShort = '✅ Selesai';
+                barColor = '#16A34A';
+                fillColor = '#15803D';
+                barPct = 100;
+            } else if (isAcc) {
+                stateKey = 'acc_ready';
+                stateLabel = 'Sudah ACC — Siap Klik Selesai';
+                stateShort = '🔓 Sudah ACC';
+                barColor = '#10B981';
+                fillColor = '#059669';
+                barPct = 90;
+            } else if (subStatus === 'revisi') {
+                stateKey = 'revisi';
+                stateLabel = `Revisi ke-${Number(sub?.revision_count || 1)}`;
+                stateShort = '🔴 Revisi';
+                barColor = '#E11D48';
+                fillColor = '#BE123C';
+                barPct = 45;
+            } else if (subStatus === 'menunggu_review') {
+                stateKey = 'waiting_acc';
+                stateLabel = 'Menunggu ACC Guru';
+                stateShort = '📤 Tunggu ACC';
+                barColor = '#0095FF';
+                fillColor = '#0077CC';
+                barPct = 75;
+            } else if (subStatus === 'sedang_dikerjakan') {
+                stateKey = 'wip';
+                stateLabel = 'Sedang Dikerjakan';
+                stateShort = '🔵 Dikerjakan';
+                barColor = '#6366F1';
+                fillColor = '#4F46E5';
+                barPct = 45;
+            }
+
+            return {
+                task: t,
+                sub,
+                subStatus,
+                isAcc,
+                isStudentDone,
+                confirmedAt,
+                isLate,
+                dueYmd,
+                startYmd,
+                endYmd,
+                hasCustomStart,
+                projUpdate: projUpdateByTaskId[t.id] || null,
+                stateKey,
+                stateLabel,
+                stateShort,
+                barColor,
+                fillColor,
+                barPct
+            };
+        });
+    }
+
+    function computeTimelineMetrics(rows = []) {
+        const total = rows.length;
+        let doneCount = 0;
+        let accCount = 0;
+        let readyToTickCount = 0;
+        let waitingAccCount = 0;
+        let revisiCount = 0;
+        let lateCount = 0;
+        rows.forEach((r) => {
+            if (r.isAcc) accCount++;
+            if (r.isStudentDone) doneCount++;
+            if (r.isAcc && !r.isStudentDone) readyToTickCount++;
+            if (r.subStatus === 'menunggu_review') waitingAccCount++;
+            if (r.subStatus === 'revisi') revisiCount++;
+            if (r.isLate) lateCount++;
+        });
+        const pct = total ? Math.round((doneCount / total) * 100) : 0;
+        const accPct = total ? Math.round((accCount / total) * 100) : 0;
+        return { total, doneCount, accCount, readyToTickCount, waitingAccCount, revisiCount, lateCount, pct, accPct };
+    }
+
+    function buildAccScheduleGanttHtml(rows = [], opts = {}) {
+        const { scale = 'weekly', stageFilter = '', prefix = 'stuTl' } = opts;
+        const todayYmd = getJakartaYmd(new Date());
+        const todayMs = parseYmdUtcMs(todayYmd);
+        const filtered = (rows || []).filter((r) => !stageFilter || r.task.pipeline_stage === stageFilter);
+
+        if (!filtered.length) {
+            return `
+                <div class="bg-white border border-dashed border-[#CBD5E1] rounded-2xl p-8 text-center space-y-2">
+                    <div class="text-2xl">📅</div>
+                    <div class="text-sm font-extrabold text-[#1E293B]">Belum Ada Tugas Project pada Filter Ini</div>
+                    <p class="text-xs text-slate-500 max-w-md mx-auto">Schedule Timeline otomatis menampilkan daftar tugas &amp; deadline yang disetting oleh Guru di Project Tracker.</p>
+                </div>`;
+        }
+
+        const allDatesMs = [todayMs];
+        filtered.forEach((r) => {
+            const s = parseYmdUtcMs(r.startYmd);
+            const e = parseYmdUtcMs(r.endYmd);
+            if (s !== null) allDatesMs.push(s);
+            if (e !== null) allDatesMs.push(e);
+        });
+
+        let minMs = Math.min(...allDatesMs) - (3 * 86400000);
+        let maxMs = Math.max(...allDatesMs) + (5 * 86400000);
+
+        const columns = [];
+        const monthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        if (scale === 'monthly') {
+            const dMin = new Date(minMs);
+            minMs = Date.UTC(dMin.getUTCFullYear(), dMin.getUTCMonth(), 1);
+            const dMax = new Date(maxMs);
+            maxMs = Date.UTC(dMax.getUTCFullYear(), dMax.getUTCMonth() + 1, 1);
+            if ((maxMs - minMs) < 55 * 86400000) {
+                const dm = new Date(minMs);
+                maxMs = Date.UTC(dm.getUTCFullYear(), dm.getUTCMonth() + 2, 1);
+            }
+            let cur = new Date(minMs);
+            let guard = 0;
+            while (cur.getTime() < maxMs && guard < 36) {
+                guard++;
+                const y = cur.getUTCFullYear();
+                const m = cur.getUTCMonth();
+                const startC = Date.UTC(y, m, 1);
+                const endC = Date.UTC(y, m + 1, 1);
+                columns.push({
+                    label: `${monthShort[m]} ${y}`,
+                    sub: `${Math.round((endC - startC) / 86400000)} hr`,
+                    startMs: startC,
+                    endMs: endC,
+                    minPx: 120
+                });
+                cur = new Date(endC);
+            }
+        } else {
+            const dMin = new Date(minMs);
+            const dow = (dMin.getUTCDay() + 6) % 7;
+            minMs = Date.UTC(dMin.getUTCFullYear(), dMin.getUTCMonth(), dMin.getUTCDate() - dow);
+            const spanDaysRaw = Math.max(28, Math.ceil((maxMs - minMs) / 86400000));
+            const weekCount = Math.min(52, Math.max(4, Math.ceil(spanDaysRaw / 7)));
+            maxMs = minMs + (weekCount * 7 * 86400000);
+            for (let w = 0; w < weekCount; w++) {
+                const startC = minMs + (w * 7 * 86400000);
+                const endC = startC + (7 * 86400000);
+                const startLbl = new Date(startC).toISOString().slice(0, 10);
+                const endLbl = new Date(endC - 86400000).toISOString().slice(0, 10);
+                columns.push({
+                    label: `W${w + 1}`,
+                    sub: `${formatShortDayMonth(startLbl)}–${formatShortDayMonth(endLbl)}`,
+                    startMs: startC,
+                    endMs: endC,
+                    minPx: 96
+                });
+            }
+        }
+
+        const totalSpanMs = Math.max(86400000, maxMs - minMs);
+        const totalTrackMinPx = columns.reduce((acc, c) => acc + c.minPx, 0);
+        const pctAt = (ms) => Math.max(0, Math.min(100, ((ms - minMs) / totalSpanMs) * 100));
+        const todayPct = pctAt(todayMs);
+
+        const colHeadersHtml = columns.map((c) => {
+            const wPct = ((c.endMs - c.startMs) / totalSpanMs) * 100;
+            const isCurrentCol = todayMs >= c.startMs && todayMs < c.endMs;
+            return `
+                <div style="width:${wPct.toFixed(4)}%;" class="shrink-0 border-r border-[#EDF1F7] last:border-r-0 px-1.5 py-2 text-center ${isCurrentCol ? 'bg-[#EFF6FF]' : 'bg-[#FAFBFD]'}">
+                    <div class="text-[11px] font-extrabold ${isCurrentCol ? 'text-[#0082E6]' : 'text-[#1E293B]'} leading-tight">${esc(c.label)}</div>
+                    <div class="text-[9.5px] font-mono text-slate-400 leading-tight mt-0.5 truncate">${esc(c.sub)}</div>
+                </div>`;
+        }).join('');
+
+        const gridLinesHtml = columns.map((c) => {
+            const wPct = ((c.endMs - c.startMs) / totalSpanMs) * 100;
+            const isCurrentCol = todayMs >= c.startMs && todayMs < c.endMs;
+            return `<div style="width:${wPct.toFixed(4)}%;" class="h-full shrink-0 border-r border-[#F1F5F9] last:border-r-0 ${isCurrentCol ? 'bg-[#EFF6FF]/45' : ''}"></div>`;
+        }).join('');
+
+        const rowsHtml = filtered.map((r) => {
+            const t = r.task;
+            const stageM = TIMELINE_STAGE_META[t.pipeline_stage] || TIMELINE_STAGE_META.Production;
+            const sMs = parseYmdUtcMs(r.startYmd) ?? todayMs;
+            const eMs = (parseYmdUtcMs(r.endYmd) ?? sMs) + 86400000;
+            const leftPct = pctAt(sMs);
+            const rightPct = pctAt(eMs);
+            const widthPct = Math.max(4, rightPct - leftPct);
+            const jumpAttr = `onclick="document.getElementById('${prefix}_card_${esc(t.id)}')?.scrollIntoView({behavior:'smooth',block:'center'})"`;
+
+            return `
+                <div class="flex border-b border-[#F1F5F9] last:border-b-0 hover:bg-[#F8FBFF]/70 transition">
+                    <div ${jumpAttr} class="w-[215px] sm:w-[260px] shrink-0 px-3 py-2.5 border-r border-[#EDF1F7] sticky left-0 z-20 bg-white cursor-pointer hover:bg-[#F4F8FF]">
+                        <div class="flex items-start gap-1.5 min-w-0">
+                            <span class="w-2 h-2 rounded-full mt-1.5 shrink-0" style="background:${stageM.dot};"></span>
+                            <div class="min-w-0 flex-1">
+                                <div class="text-xs font-extrabold text-[#1E293B] truncate" title="${esc(t.title)}">${esc(t.title)}</div>
+                                <div class="flex flex-wrap items-center gap-1 mt-0.5 text-[10px]">
+                                    <span class="font-mono font-bold ${r.isLate ? 'text-[#E11D48]' : 'text-slate-500'}">${r.hasCustomStart ? `${formatShortDayMonth(r.startYmd)}–${formatShortDayMonth(r.dueYmd)}` : `DL: ${r.dueYmd ? formatShortDayMonth(r.dueYmd) : '—'}`}</span>
+                                    ${r.isLate ? '<span class="px-1.5 rounded bg-[#FFF0F4] text-[#E11D48] font-extrabold">TELAT</span>' : ''}
+                                    ${r.isStudentDone ? '<span class="px-1.5 rounded bg-[#DCFCE7] text-[#15803D] font-extrabold">✅ Selesai</span>' : (r.isAcc ? '<span class="px-1.5 rounded bg-[#E2F5F2] text-[#0F766E] font-extrabold">🔓 ACC</span>' : '<span class="px-1.5 rounded bg-slate-100 text-slate-500 font-bold">🔒 Belum ACC</span>')}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="relative flex-1 min-h-[54px] flex items-center" style="min-width:${totalTrackMinPx}px;">
+                        <div class="absolute inset-0 flex pointer-events-none">${gridLinesHtml}</div>
+                        <div class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-[#E11D48]/75 z-10" style="left:${todayPct.toFixed(2)}%;"></div>
+                        <button type="button" ${jumpAttr}
+                            title="${esc(t.title)} • Deadline: ${r.dueYmd ? formatDateOnly(r.dueYmd) : '-'} • ${esc(r.stateLabel)}"
+                            class="absolute z-[12] h-7 rounded-lg overflow-hidden shadow-xs border border-black/10 text-left cursor-pointer hover:brightness-105 transition"
+                            style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${r.barColor}2B;">
+                            <div class="absolute inset-y-0 left-0 rounded-l-lg transition-all" style="width:${r.barPct}%;background:${r.fillColor};"></div>
+                            <div class="relative z-10 h-full px-2 flex items-center justify-between gap-1 text-[10px] font-extrabold ${r.barPct >= 35 ? 'text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]' : 'text-[#1E293B]'}">
+                                <span class="truncate">${esc(r.stateShort)}</span>
+                            </div>
+                        </button>
+                    </div>
+                </div>`;
+        }).join('');
+
+        return `
+            <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card overflow-hidden">
+                <div class="px-4 py-2.5 border-b border-[#EDF1F7] bg-[#F7FAFF] flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                    <div class="flex flex-wrap items-center gap-2 font-bold">
+                        <span class="px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">● Selesai (ACC)</span>
+                        <span class="px-2 py-0.5 rounded bg-[#E2F5F2] text-[#0F766E]">● Sudah ACC</span>
+                        <span class="px-2 py-0.5 rounded bg-[#EAF4FF] text-[#0082E6]">● Menunggu ACC</span>
+                        <span class="px-2 py-0.5 rounded bg-[#FFF0F4] text-[#E11D48]">● Revisi / Telat</span>
+                        <span class="px-2 py-0.5 rounded bg-[#FFF0F4] text-[#E11D48]">│ Hari Ini (${formatShortDayMonth(todayYmd)})</span>
+                    </div>
+                    <span class="text-slate-400">Klik baris/batang jadwal untuk lompat ke tombol status</span>
+                </div>
+                <div class="overflow-x-auto anitrack-xscroll">
+                    <div class="min-w-full inline-block align-middle">
+                        <div class="flex border-b border-[#EDF1F7] bg-[#FAFBFD]">
+                            <div class="w-[215px] sm:w-[260px] shrink-0 px-3 py-2 border-r border-[#EDF1F7] text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 sticky left-0 z-20 bg-[#FAFBFD] flex items-center">
+                                Tugas Project &amp; Deadline Guru
+                            </div>
+                            <div class="relative flex flex-1" style="min-width:${totalTrackMinPx}px;">
+                                ${colHeadersHtml}
+                                <div class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-[#E11D48] z-10" style="left:${todayPct.toFixed(2)}%;"></div>
+                            </div>
+                        </div>
+                        ${rowsHtml}
+                    </div>
+                </div>
+            </div>`;
+    }
+
+    function printAccTimelinePdf(student, rows = []) {
+        const m = computeTimelineMetrics(rows);
+        const win = global.open('', '_blank', 'width=1024,height=760');
+        if (!win) { showToast('Izinkan pop-up browser untuk mencetak Schedule Timeline.'); return; }
+        const trHtml = (rows || []).map((r, idx) => `
+            <tr>
+                <td style="text-align:center;">${idx + 1}</td>
+                <td><strong>${esc(r.task.pipeline_stage || '-')}</strong></td>
+                <td>
+                    <strong>${esc(r.task.title)}</strong>
+                    ${r.sub?.mentor_feedback ? `<div style="font-size:10px;color:#BE123C;">Catatan Guru: ${esc(stripFeedbackImageTags(r.sub.mentor_feedback))}</div>` : ''}
+                </td>
+                <td style="text-align:center;white-space:nowrap;font-weight:700;">${r.dueYmd ? formatDateOnly(r.dueYmd) : '—'}</td>
+                <td style="text-align:center;font-weight:700;">${r.isAcc ? '✅ Sudah ACC' : '🔒 Belum ACC'}</td>
+                <td style="text-align:center;font-weight:700;">${esc(r.stateLabel)}</td>
+            </tr>`).join('');
+
+        win.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Schedule Timeline — ${esc(student?.full_name || 'Siswa')}</title>
+            <style>
+                body { font-family: 'Segoe UI', Arial, sans-serif; color: #0F172A; margin: 24px; font-size: 12px; }
+                h1 { font-size: 18px; margin: 0 0 4px; }
+                .meta { color: #475569; margin-bottom: 14px; font-size: 11.5px; }
+                .box { background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+                table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+                th, td { border: 1px solid #CBD5E1; padding: 7px 8px; vertical-align: top; }
+                th { background: #EFF6FF; text-align: left; font-size: 11px; text-transform: uppercase; }
+                @media print { body { margin: 12px; } .no-print { display: none; } }
+            </style></head><body>
+            <div class="no-print" style="margin-bottom:12px;text-align:right;">
+                <button onclick="window.print()" style="padding:8px 16px;background:#0095FF;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;">🖨️ Cetak / Simpan PDF</button>
+            </div>
+            <h1>SCHEDULE TIMELINE TUGAS PROJECT</h1>
+            <div class="meta">SMKN 4 Malang — Jurusan Animasi • Dicetak: ${esc(formatDateTime(new Date().toISOString()))}</div>
+            <div class="box">
+                <div>
+                    <div><strong>Nama Siswa:</strong> ${esc(student?.full_name || '-')} (${esc(student?.class_name || '-')})</div>
+                    <div><strong>Sub-Konsentrasi:</strong> ${esc(student?.sub_concentration || 'Animasi Umum')}</div>
+                </div>
+                <div>
+                    <div><strong>Tugas Selesai (ACC):</strong> ${m.doneCount}/${m.total} (${m.pct}%)</div>
+                    <div><strong>Sudah Di-ACC Guru:</strong> ${m.accCount}/${m.total} • <strong>Menunggu ACC:</strong> ${m.waitingAccCount}</div>
+                </div>
+            </div>
+            <table>
+                <thead><tr>
+                    <th style="width:30px;text-align:center;">No</th>
+                    <th style="width:110px;">Tahap</th>
+                    <th>Tugas Project</th>
+                    <th style="width:98px;text-align:center;">Deadline Guru</th>
+                    <th style="width:105px;text-align:center;">Status ACC</th>
+                    <th style="width:130px;text-align:center;">Status Timeline</th>
+                </tr></thead>
+                <tbody>${trHtml || '<tr><td colspan="6" style="text-align:center;color:#64748B;">Belum ada tugas project.</td></tr>'}</tbody>
+            </table>
+        </body></html>`);
+        win.document.close();
+    }
+
+    function renderAccTimelineWorkspaceHtml({ prefix, student, rows = [], uiState = {}, isStaff = false }) {
+        const todayYmd = getJakartaYmd(new Date());
+        const m = computeTimelineMetrics(rows);
+        const scale = uiState.scale || 'weekly';
+        const stageFilter = uiState.stageFilter || '';
+        const viewMode = uiState.viewMode || 'both';
+        const filtered = (rows || []).filter((r) => !stageFilter || r.task.pipeline_stage === stageFilter);
+
+        const readyBannerHtml = (!isStaff && m.readyToTickCount > 0) ? `
+            <div class="rounded-2xl border border-[#86EFAC] bg-[#F0FDF4] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="flex items-center gap-2.5">
+                    <span class="text-xl shrink-0">🔓</span>
+                    <div>
+                        <div class="text-xs sm:text-sm font-extrabold text-[#15803D]">Ada ${m.readyToTickCount} tugas sudah di-ACC Guru!</div>
+                        <div class="text-[11px] text-slate-600">Gembok sudah terbuka — silakan klik tombol <strong>✅ Tandai Selesai</strong> pada tugas tersebut di bawah.</div>
+                    </div>
+                </div>
+            </div>` : '';
+
+        const ganttHtml = (viewMode === 'both' || viewMode === 'gantt')
+            ? buildAccScheduleGanttHtml(rows, { scale, stageFilter, prefix })
+            : '';
+
+        const cardsHtml = (viewMode === 'both' || viewMode === 'cards') ? `
+            <div class="space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="text-sm font-extrabold text-[#1E293B]">📋 Daftar Tugas &amp; Status Penyelesaian (${filtered.length})</h3>
+                    <span class="text-[11px] text-slate-400">${isStaff ? 'Klik ✅ ACC Tugas untuk membuka gembok tombol Selesai di akun siswa' : 'Tombol ✅ Selesai hanya bisa diklik setelah tugas di-ACC oleh Guru'}</span>
+                </div>
+                ${filtered.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    ${filtered.map((r) => {
+                        const t = r.task;
+                        const stageM = TIMELINE_STAGE_META[t.pipeline_stage] || TIMELINE_STAGE_META.Production;
+                        const daysLeft = r.dueYmd ? diffDaysYmd(todayYmd, r.dueYmd) : null;
+                        const dlBadge = r.isStudentDone
+                            ? `<span class="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10px] font-extrabold">✅ Tuntas</span>`
+                            : (r.isLate
+                                ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#E11D48] text-[10px] font-extrabold">🔴 Telat ${Math.abs(daysLeft)} hr</span>`
+                                : (daysLeft !== null && daysLeft <= 2
+                                    ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF6D6] text-[#B45309] text-[10px] font-extrabold">⏰ H-${daysLeft}</span>`
+                                    : (daysLeft !== null ? `<span class="px-2 py-0.5 rounded-full bg-[#F3F6FB] text-slate-500 text-[10px] font-bold">Sisa ${daysLeft} hr</span>` : '')));
+                        const cleanFb = stripFeedbackImageTags(r.sub?.mentor_feedback || '');
+
+                        let actionBarHtml = '';
+                        if (isStaff) {
+                            actionBarHtml = `
+                                <div class="flex flex-wrap items-center gap-2 pt-2.5 border-t border-[#F1F5F9]">
+                                    ${!r.isAcc ? `
+                                        <button type="button" onclick="${prefix}_accTask('${esc(t.id)}', this)"
+                                            class="flex-1 py-2 px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold shadow-xs transition cursor-pointer">
+                                            ✅ ACC Tugas (Buka Kunci Selesai)
+                                        </button>
+                                        <button type="button" onclick="${prefix}_revisiTask('${esc(t.id)}')"
+                                            class="py-2 px-3 rounded-xl bg-[#FFF0F4] hover:bg-[#E11D48] text-[#E11D48] hover:text-white border border-[#FECDD6] text-xs font-extrabold transition cursor-pointer">
+                                            📝 Revisi
+                                        </button>` : `
+                                        <span class="flex-1 py-2 px-3 rounded-xl bg-[#DCFCE7] border border-[#86EFAC] text-[#15803D] text-xs font-extrabold text-center">
+                                            ${r.isStudentDone ? '✅ ACC &amp; Sudah Dicentang Selesai Siswa' : '🔓 Sudah ACC (Menunggu Siswa Klik Selesai)'}
+                                        </span>
+                                        <button type="button" onclick="${prefix}_revisiTask('${esc(t.id)}')"
+                                            class="py-2 px-3 rounded-xl bg-[#FFF0F4] hover:bg-[#E11D48] text-[#E11D48] hover:text-white border border-[#FECDD6] text-xs font-bold transition cursor-pointer">
+                                            📝 Revisi
+                                        </button>
+                                        <button type="button" onclick="${prefix}_revokeAcc('${esc(t.id)}', this)"
+                                            class="py-2 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold transition cursor-pointer" title="Kunci kembali status selesai siswa">
+                                            ↩️ Batal ACC
+                                        </button>`}
+                                </div>`;
+                        } else if (r.isAcc) {
+                            actionBarHtml = `
+                                <div class="space-y-2 pt-2.5 border-t border-[#F1F5F9]">
+                                    ${r.isStudentDone ? `
+                                        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#DCFCE7] border border-[#86EFAC] px-3.5 py-2.5">
+                                            <div>
+                                                <div class="text-xs font-extrabold text-[#15803D]">✅ Tugas Sudah Ditandai Selesai</div>
+                                                ${r.confirmedAt ? `<div class="text-[10px] text-[#15803D]/80">Dicentang: ${esc(formatDateTime(r.confirmedAt))}</div>` : ''}
+                                            </div>
+                                            <button type="button" onclick="${prefix}_toggleStudentDone('${esc(t.id)}', false)"
+                                                class="px-2.5 py-1 rounded-lg bg-white/80 hover:bg-white text-[10.5px] font-bold text-slate-600 border border-[#86EFAC] cursor-pointer">
+                                                Batalkan
+                                            </button>
+                                        </div>` : `
+                                        <button type="button" onclick="${prefix}_toggleStudentDone('${esc(t.id)}', true)"
+                                            class="w-full py-2.5 px-4 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold shadow-sm transition cursor-pointer flex items-center justify-center gap-2">
+                                            <span>🔓 Sudah ACC Guru —</span>
+                                            <span>✅ Klik Tandai Selesai</span>
+                                        </button>`}
+                                </div>`;
+                        } else {
+                            actionBarHtml = `
+                                <div class="space-y-2 pt-2.5 border-t border-[#F1F5F9]">
+                                    <input id="${prefix}_note_${esc(t.id)}" type="text" value="${esc(r.sub?.student_notes || '')}"
+                                        placeholder="Catatan progres / revisi untuk guru (opsional)..."
+                                        class="w-full px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-[11.5px] text-[#1E293B] placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                                    <div class="grid grid-cols-3 gap-1.5">
+                                        <button type="button" onclick="${prefix}_setStudentStatus('${esc(t.id)}', 'belum_mulai', this)"
+                                            class="py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer ${r.subStatus === 'belum_mulai' ? 'bg-slate-200 text-slate-800 border-slate-300 ring-2 ring-slate-300/60' : 'bg-[#FAFBFD] text-slate-500 border-[#EDF1F7] hover:bg-slate-100'}">
+                                            ⬜ Belum
+                                        </button>
+                                        <button type="button" onclick="${prefix}_setStudentStatus('${esc(t.id)}', 'sedang_dikerjakan', this)"
+                                            class="py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer ${r.subStatus === 'sedang_dikerjakan' ? 'bg-[#EEF2FF] text-[#4338CA] border-[#C7D2FE] ring-2 ring-[#6366F1]/40' : 'bg-[#FAFBFD] text-slate-500 border-[#EDF1F7] hover:bg-[#EEF2FF]/60'}">
+                                            🔵 Kerjakan
+                                        </button>
+                                        <button type="button" onclick="${prefix}_setStudentStatus('${esc(t.id)}', 'menunggu_review', this)"
+                                            class="py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer ${r.subStatus === 'menunggu_review' ? 'bg-[#EAF4FF] text-[#0082E6] border-[#BAE6FD] ring-2 ring-[#0095FF]/40' : 'bg-[#FAFBFD] text-slate-500 border-[#EDF1F7] hover:bg-[#EAF4FF]/60'}">
+                                            📤 Ajukan ACC
+                                        </button>
+                                    </div>
+                                    <button type="button" disabled
+                                        title="Tombol Selesai terkunci karena tugas ini belum di-ACC oleh Guru Pembimbing"
+                                        class="w-full py-2 px-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 text-[11.5px] font-extrabold cursor-not-allowed flex items-center justify-center gap-1.5">
+                                        <span>🔒</span>
+                                        <span>Selesai (Terkunci — Belum ACC Guru)</span>
+                                    </button>
+                                </div>`;
+                        }
+
+                        const pu = r.projUpdate;
+                        const projUpdateStripHtml = (pu && pu.total > 0) ? `
+                            <div class="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold ${pu.revisi > 0 ? 'bg-[#FFF5F7] border-[#FECDD6] text-[#BE123C]' : (pu.done === pu.total ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]' : (pu.wip > 0 || pu.done > 0 ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#9A6F00]' : 'bg-[#FAFBFD] border-[#EDF1F7] text-slate-500'))}">
+                                <span>📊 Tahapan Subkon: ${pu.done}/${pu.total} Done (${pu.pct}%)${pu.revisi > 0 ? ` • ${pu.revisi} Revisi` : (pu.wip > 0 ? ` • ${pu.wip} WIP` : '')}</span>
+                                <button type="button" onclick="switchTab('project-update')" class="underline text-[10px] font-extrabold cursor-pointer opacity-85 hover:opacity-100">Lihat</button>
+                            </div>` : '';
+
+                        const durDays = r.dueYmd ? Math.max(1, diffDaysYmd(r.startYmd, r.dueYmd) + 1) : 0;
+
+                        return `
+                            <div id="${prefix}_card_${esc(t.id)}" class="bg-white border ${r.isStudentDone ? 'border-[#86EFAC]' : (r.isLate || r.subStatus === 'revisi' ? 'border-[#FECDD6]' : (r.isAcc ? 'border-[#6EE7B7]' : 'border-[#EDF1F7]'))} rounded-2xl shadow-card p-4 flex flex-col justify-between gap-3">
+                                <div class="space-y-2">
+                                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span class="px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${stageM.pillCls}">${esc(t.pipeline_stage || 'Production')}</span>
+                                            ${dlBadge}
+                                        </div>
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${r.isAcc ? 'bg-[#DCFCE7] text-[#15803D]' : (r.subStatus === 'revisi' ? 'bg-[#FFF0F4] text-[#E11D48]' : (r.subStatus === 'menunggu_review' ? 'bg-[#EAF4FF] text-[#0082E6]' : 'bg-slate-100 text-slate-500'))}">
+                                            ${r.isAcc ? '🔓 ACC Guru' : (r.subStatus === 'revisi' ? `🔴 Revisi ke-${Number(r.sub?.revision_count || 1)}` : (r.subStatus === 'menunggu_review' ? '📤 Menunggu ACC' : '🔒 Belum ACC'))}
+                                        </span>
+                                    </div>
+                                    <div>
+                                        <div class="text-sm font-extrabold text-[#1E293B] leading-snug">${esc(t.title)}</div>
+                                        <div class="text-[11px] font-mono font-bold ${r.isLate ? 'text-[#E11D48]' : 'text-slate-500'} mt-0.5">
+                                            ${r.hasCustomStart
+                                                ? `📅 ${formatDateOnly(r.startYmd)} → ${formatDateOnly(r.dueYmd)} <span class="font-sans font-normal text-slate-400">(${durDays} hr)</span>`
+                                                : `📅 Deadline Guru: ${r.dueYmd ? formatDateOnly(r.dueYmd) : 'Belum diatur'}`}
+                                        </div>
+                                        ${t.description ? `<p class="text-[11.5px] text-slate-500 mt-1 line-clamp-2">${esc(t.description)}</p>` : ''}
+                                    </div>
+                                    ${projUpdateStripHtml}
+                                    ${(isStaff && r.sub?.student_notes) ? `
+                                        <div class="px-3 py-2 rounded-xl bg-[#F7FAFF] border border-[#CBE5FF] text-[#1E293B] text-[11px]">
+                                            <strong>💬 Catatan Siswa:</strong> ${esc(r.sub.student_notes)}
+                                        </div>` : ''}
+                                    ${cleanFb ? `
+                                        <div class="px-3 py-2 rounded-xl ${r.subStatus === 'revisi' ? 'bg-[#FFF5F7] border-[#FECDD6] text-[#BE123C]' : 'bg-[#FAFBFD] border-[#EDF1F7] text-slate-600'} border text-[11px]">
+                                            <strong>Catatan Guru:</strong> ${esc(cleanFb)}
+                                        </div>` : ''}
+                                </div>
+                                ${actionBarHtml}
+                            </div>`;
+                    }).join('')}
+                </div>` : `
+                    <div class="bg-white border border-[#EDF1F7] rounded-2xl p-8 text-center text-xs text-slate-400">
+                        Belum ada tugas project yang disetting guru untuk tahap ini.
+                    </div>`}
+            </div>` : '';
+
+        return `
+            <div class="space-y-4">
+                <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-4 sm:p-5 space-y-4">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div class="space-y-1 min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="px-2.5 py-0.5 rounded-full bg-[#EAF4FF] text-[#0082E6] text-[10.5px] font-extrabold uppercase tracking-wider">Schedule Timeline</span>
+                                <span class="px-2.5 py-0.5 rounded-full bg-[#F3F6FB] text-slate-600 text-[10.5px] font-bold">${esc(student?.sub_concentration || 'Animasi Umum')}</span>
+                            </div>
+                            <h2 class="text-lg sm:text-xl font-extrabold text-[#1E293B] truncate">
+                                ${isStaff ? `Schedule Timeline: ${esc(student?.full_name || 'Siswa')}` : 'Schedule Timeline Tugas Project Saya'}
+                            </h2>
+                            <p class="text-xs text-slate-500">
+                                Deadline otomatis mengikuti settingan tugas project dari guru. Tombol <strong>✅ Selesai</strong> hanya bisa dipencet setelah tugas <strong>di-ACC oleh Guru Pembimbing</strong>.
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                            <button type="button" onclick="${prefix}_printPdf()"
+                                class="px-3.5 py-2 rounded-xl bg-[#F3F6FB] hover:bg-[#E2E8F0] text-slate-700 text-xs font-bold transition cursor-pointer">
+                                🖨️ Cetak / PDF
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div class="rounded-xl bg-[#F0FDF4] border border-[#DCFCE7] p-3">
+                            <div class="text-[10.5px] font-bold text-[#15803D]">Selesai (ACC)</div>
+                            <div class="text-lg font-extrabold font-mono text-[#15803D] mt-0.5">${m.doneCount}/${m.total} <span class="text-xs">(${m.pct}%)</span></div>
+                        </div>
+                        <div class="rounded-xl bg-[#E2F5F2]/70 border border-[#BBE9E2] p-3">
+                            <div class="text-[10.5px] font-bold text-[#0F766E]">Sudah Di-ACC Guru</div>
+                            <div class="text-lg font-extrabold font-mono text-[#0F766E] mt-0.5">${m.accCount}/${m.total}</div>
+                        </div>
+                        <div class="rounded-xl bg-[#F7FAFF] border border-[#CBE5FF] p-3">
+                            <div class="text-[10.5px] font-bold text-[#0082E6]">Menunggu ACC</div>
+                            <div class="text-lg font-extrabold font-mono text-[#0082E6] mt-0.5">${m.waitingAccCount}</div>
+                        </div>
+                        <div class="rounded-xl ${(m.revisiCount + m.lateCount) > 0 ? 'bg-[#FFF0F4] border-[#FECDD6]' : 'bg-[#FAFBFD] border-[#EDF1F7]'} border p-3">
+                            <div class="text-[10.5px] font-bold ${(m.revisiCount + m.lateCount) > 0 ? 'text-[#E11D48]' : 'text-slate-500'}">Revisi / Telat</div>
+                            <div class="text-lg font-extrabold font-mono ${(m.revisiCount + m.lateCount) > 0 ? 'text-[#E11D48]' : 'text-[#1E293B]'} mt-0.5">${m.revisiCount} rev • ${m.lateCount} telat</div>
+                        </div>
+                    </div>
+                </div>
+
+                ${readyBannerHtml}
+
+                <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-[11px] font-bold text-slate-400 mr-1">Skala Gantt:</span>
+                        <button type="button" onclick="${prefix}_setScale('weekly')"
+                            class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${scale === 'weekly' ? 'bg-[#0095FF] text-white shadow-xs' : 'bg-[#F3F6FB] text-slate-600 hover:bg-[#EAF4FF]'}">
+                            Mingguan (W1, W2…)
+                        </button>
+                        <button type="button" onclick="${prefix}_setScale('monthly')"
+                            class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${scale === 'monthly' ? 'bg-[#0095FF] text-white shadow-xs' : 'bg-[#F3F6FB] text-slate-600 hover:bg-[#EAF4FF]'}">
+                            Bulanan
+                        </button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select onchange="${prefix}_setStageFilter(this.value)"
+                            class="px-3 py-1.5 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-[#0095FF]">
+                            <option value="" ${!stageFilter ? 'selected' : ''}>Semua Tahap</option>
+                            <option value="Pre-Production" ${stageFilter === 'Pre-Production' ? 'selected' : ''}>Pre-Production</option>
+                            <option value="Production" ${stageFilter === 'Production' ? 'selected' : ''}>Production</option>
+                            <option value="Post-Production" ${stageFilter === 'Post-Production' ? 'selected' : ''}>Post-Production</option>
+                        </select>
+                        <div class="inline-flex rounded-xl bg-[#F3F6FB] p-0.5 text-[11px] font-bold">
+                            <button type="button" onclick="${prefix}_setViewMode('both')" class="px-2.5 py-1 rounded-lg cursor-pointer ${viewMode === 'both' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Semua</button>
+                            <button type="button" onclick="${prefix}_setViewMode('gantt')" class="px-2.5 py-1 rounded-lg cursor-pointer ${viewMode === 'gantt' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Gantt</button>
+                            <button type="button" onclick="${prefix}_setViewMode('cards')" class="px-2.5 py-1 rounded-lg cursor-pointer ${viewMode === 'cards' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Daftar</button>
+                        </div>
+                    </div>
+                </div>
+
+                ${ganttHtml}
+                ${cardsHtml}
+            </div>`;
+    }
+
+    function renderStudentDashTimelineCard(containerId, rows = []) {
+        const el = document.getElementById(containerId);
+        if (!el) return;
+        const m = computeTimelineMetrics(rows);
+        if (!m.total) {
+            el.classList.add('hidden');
+            el.innerHTML = '';
+            return;
+        }
+        el.classList.remove('hidden');
+        const nextRow = (rows || []).find((r) => !r.isStudentDone) || rows[0];
+        const nextDlText = nextRow?.dueYmd ? `DL ${formatShortDayMonth(nextRow.dueYmd)}` : '';
+        el.innerHTML = `
+            <div onclick="switchTab('timeline')"
+                class="bg-white border ${m.readyToTickCount > 0 ? 'border-[#86EFAC]' : (m.lateCount > 0 || m.revisiCount > 0 ? 'border-[#FECDD6]' : 'border-[#EDF1F7]')} hover:border-[#0095FF] rounded-2xl shadow-card hover:shadow-cardHover p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 cursor-pointer transition">
+                <div class="flex-1 min-w-0 space-y-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="px-2 py-0.5 rounded-full bg-[#EAF4FF] text-[#0082E6] text-[10px] font-extrabold uppercase tracking-wider">📅 Schedule Timeline</span>
+                        ${m.readyToTickCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10.5px] font-extrabold">🔓 ${m.readyToTickCount} Sudah ACC — Siap Klik Selesai!</span>` : ''}
+                        ${m.waitingAccCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#F7FAFF] border border-[#CBE5FF] text-[#0082E6] text-[10.5px] font-bold">📤 ${m.waitingAccCount} Menunggu ACC</span>` : ''}
+                        ${m.lateCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#E11D48] text-[10.5px] font-extrabold">🔴 ${m.lateCount} Telat</span>` : ''}
+                        ${m.revisiCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF6D6] text-[#B45309] text-[10.5px] font-extrabold">📝 ${m.revisiCount} Revisi</span>` : ''}
+                    </div>
+                    <div class="flex flex-wrap items-baseline justify-between gap-2">
+                        <div class="text-sm font-extrabold text-[#1E293B]">
+                            Progres Timeline: <span class="font-mono text-[#15803D]">${m.doneCount}/${m.total} Selesai (ACC)</span>
+                            <span class="text-xs font-semibold text-slate-400">(${m.accCount} di-ACC guru)</span>
+                        </div>
+                        <span class="font-mono text-xs font-extrabold text-[#0082E6]">${m.pct}%</span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-[#F1F5F9] overflow-hidden">
+                        <div class="h-full rounded-full transition-all duration-500" style="width:${m.pct}%;background:${m.pct === 100 ? '#16A34A' : '#0095FF'};"></div>
+                    </div>
+                    ${nextRow && !nextRow.isStudentDone ? `<div class="text-[11px] text-slate-500 truncate">Fokus terdekat: <strong class="text-[#1E293B]">${esc(nextRow.task.title)}</strong>${nextDlText ? ` (${esc(nextDlText)})` : ''} • ${esc(nextRow.stateLabel)}</div>` : '<div class="text-[11px] text-[#15803D] font-bold">🎉 Semua tugas di Schedule Timeline sudah tuntas &amp; di-ACC!</div>'}
+                </div>
+                <button type="button" onclick="event.stopPropagation(); switchTab('timeline')"
+                    class="px-4 py-2.5 rounded-xl bg-[#0095FF] hover:bg-[#0082E6] text-white text-xs font-extrabold shadow-blueGlow transition shrink-0 cursor-pointer">
+                    Buka Timeline →
+                </button>
+            </div>`;
+    }
+
+    function initStudentTimelineController({ containerId = 'studentTimelineContainer', dashCardId = 'studentDashTimelineCard', getStudent, getProjectTasks, getSubMap, getScheduleMap = null, getChecklistColsMap = null, getMyChecklistData = null, onAfterProjectMutation = null }) {
+        let cachedAck = normalizeTimelineAck({});
+        let loaded = false;
+        const uiState = { scale: 'weekly', stageFilter: '', viewMode: 'both' };
+
+        const getRows = () => {
+            const stu = getStudent();
+            const tasks = filterRelevantTasksForStudent(getProjectTasks(), stu);
+            const sMap = (typeof getSubMap === 'function' ? getSubMap() : {}) || {};
+            const schedMap = (typeof getScheduleMap === 'function' ? getScheduleMap() : {}) || {};
+            const ckCols = (typeof getChecklistColsMap === 'function' ? getChecklistColsMap() : null);
+            const ckRow = (typeof getMyChecklistData === 'function' ? getMyChecklistData() : null);
+            return computeProjectScheduleRows(tasks, sMap, cachedAck, getJakartaYmd(new Date()), {
+                scheduleMap: schedMap,
+                student: stu,
+                checklistColsMap: ckCols,
+                checklistRowData: ckRow
+            });
+        };
+
+        const render = () => {
+            const rows = getRows();
+            if (dashCardId) renderStudentDashTimelineCard(dashCardId, rows);
+            const box = document.getElementById(containerId);
+            if (!box) return;
+            box.innerHTML = renderAccTimelineWorkspaceHtml({
+                prefix: 'stuTl',
+                student: getStudent(),
+                rows,
+                uiState,
+                isStaff: false
+            });
+        };
+
+        global.stuTl_setScale = (sc) => { uiState.scale = sc; render(); };
+        global.stuTl_setStageFilter = (st) => { uiState.stageFilter = st; render(); };
+        global.stuTl_setViewMode = (vm) => { uiState.viewMode = vm; render(); };
+        global.stuTl_printPdf = () => { printAccTimelinePdf(getStudent(), getRows()); };
+
+        global.stuTl_setStudentStatus = async (taskId, nextStatus, btn) => {
+            const stu = getStudent();
+            if (!stu?.id || !taskId) return;
+            // Siswa DILARANG mengubah status menjadi 'selesai' langsung!
+            if (!['belum_mulai', 'sedang_dikerjakan', 'menunggu_review'].includes(nextStatus)) {
+                showToast('Tugas belum di-ACC guru sehingga belum bisa ditandai Selesai.');
+                return;
+            }
+            const sMap = (typeof getSubMap === 'function' ? getSubMap() : {}) || {};
+            if (sMap[taskId]?.status === 'selesai') {
+                showToast('Tugas ini sudah di-ACC guru.');
+                return;
+            }
+            const noteEl = document.getElementById(`stuTl_note_${taskId}`);
+            const noteVal = noteEl ? noteEl.value.trim() : (sMap[taskId]?.student_notes || '');
+            const prevTxt = btn ? btn.textContent : '';
+            if (btn) { btn.disabled = true; btn.textContent = '...'; }
+            const payload = {
+                project_task_id: taskId,
+                student_id: stu.id,
+                status: nextStatus,
+                proof_url: (stu.project_drive_url || '').trim() || null,
+                student_notes: noteVal || null,
+                updated_at: new Date().toISOString()
+            };
+            const { error } = await supabase.from('project_submissions').upsert(payload, { onConflict: 'project_task_id,student_id' });
+            if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+            if (error) {
+                showToast(`Gagal memperbarui status: ${error.message}`);
+                return;
+            }
+            if (nextStatus === 'menunggu_review' && typeof sendAniTrackPush === 'function') {
+                const tObj = (getProjectTasks() || []).find((x) => x.id === taskId);
+                sendAniTrackPush({ mode: 'student_submitted', task_title: tObj?.title || 'Tugas Project' });
+            }
+            const msgMap = {
+                belum_mulai: 'Status diubah ke Belum Selesai.',
+                sedang_dikerjakan: 'Status diubah ke Sedang Dikerjakan ✓',
+                menunggu_review: 'Pengajuan ACC terkirim! Tombol Selesai akan terbuka setelah di-ACC Guru ✓'
+            };
+            showToast(msgMap[nextStatus] || 'Status diperbarui ✓');
+            if (typeof onAfterProjectMutation === 'function') await onAfterProjectMutation();
+            render();
+        };
+
+        global.stuTl_toggleStudentDone = async (taskId, markDone) => {
+            const stu = getStudent();
+            if (!stu?.id || !taskId) return;
+            const sMap = (typeof getSubMap === 'function' ? getSubMap() : {}) || {};
+            if (sMap[taskId]?.status !== 'selesai') {
+                showToast('🔒 Tugas belum di-ACC Guru Pembimbing, tidak bisa ditandai Selesai.');
+                render();
+                return;
+            }
+            const nextAck = normalizeTimelineAck(cachedAck);
+            if (markDone) nextAck.confirmed_done[taskId] = new Date().toISOString();
+            else delete nextAck.confirmed_done[taskId];
+            cachedAck = nextAck;
+            render();
+            await saveStudentTimelineAck(stu.id, nextAck);
+            showToast(markDone ? '✅ Tugas berhasil ditandai Selesai di Schedule Timeline!' : 'Centang selesai dibatalkan.');
+        };
+
+        async function load() {
+            const stu = getStudent();
+            if (!stu?.id) return;
+            cachedAck = await loadStudentTimelineAck(stu.id);
+            loaded = true;
+            render();
+        }
+
+        return { load, render, isLoaded: () => loaded };
+    }
+
     function formatStudentProjectUpdateText(student, checklistColsMap = {}, checklistRowMap = {}, tasks = [], focusTaskIds = null) {
         if (!student) return '';
         const sc = student.sub_concentration || '';
@@ -5668,6 +6606,10 @@
                 if (kpiDataCache.loaded) renderKpiDashboard();
                 else loadKpiDashboard();
             }
+            if (activeTab === 'timeline' && typeof loadStaffTimelines === 'function') {
+                if (staffTimelineState.loaded) renderStaffTimelines();
+                else loadStaffTimelines();
+            }
             onTabChange(activeTab);
         }
 
@@ -6169,6 +7111,9 @@
             } else if (activeTab === 'kpi') {
                 kpiFilterState.search = val || '';
                 renderKpiDashboard();
+            } else if (activeTab === 'timeline') {
+                staffTimelineState.search = val || '';
+                renderStaffTimelines();
             } else if (activeTab === 'materials') {
                 if (currentPlayerMaterialId) closeMaterialPlayer(false);
                 renderMaterialsView();
@@ -7524,6 +8469,11 @@
                                 </div>
 
                                 <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                    <div class="flex items-center gap-1.5 bg-white border border-[#E2E8F0] rounded-xl px-2.5 py-1.5" title="Tanggal mulai tugas untuk grafik Schedule Timeline (opsional)">
+                                        <label class="text-[10.5px] font-bold text-slate-400">Mulai:</label>
+                                        <input type="date" value="${esc(projectDataCache.taskScheduleMap?.[t.id] || '')}" onchange="updateProjectStartDate('${t.id}', this.value)"
+                                            class="text-xs font-mono font-semibold text-[#1E293B] focus:outline-none cursor-pointer" />
+                                    </div>
                                     <div class="flex items-center gap-1.5 bg-white border border-[#E2E8F0] rounded-xl px-2.5 py-1.5">
                                         <label class="text-[10.5px] font-bold text-slate-400">Deadline:</label>
                                         <input type="date" value="${esc(t.due_date || '')}" onchange="updateProjectDeadline('${t.id}', this.value)"
@@ -7594,6 +8544,7 @@
             const fbLogMap = parseFeedbackLogMap(fbLogRaw || []);
             const checklistRowMap = parseChecklistRowMap(checklistRowsRaw || []);
             const taskFilesMap = parseTaskFilesMap(taskFilesRaw || []);
+            const taskScheduleMap = parseTaskScheduleMap(taskFilesRaw || []);
             const archives = (archivesRaw || []).map((r) => {
                 try {
                     const parsed = JSON.parse(r.value || '{}');
@@ -7603,7 +8554,7 @@
                 }
             }).filter(Boolean).sort((a, b) => String(b.created_at || b.updated_at || '').localeCompare(String(a.created_at || a.updated_at || '')));
 
-            projectDataCache = { allTasks, subMap, studentList, allStudentsList, mentorsList: mentors || [], fbLogMap, archives, homeroomMap, pjMap, checklistColsMap, checklistRowMap, taskFilesMap };
+            projectDataCache = { allTasks, subMap, studentList, allStudentsList, mentorsList: mentors || [], fbLogMap, archives, homeroomMap, pjMap, checklistColsMap, checklistRowMap, taskFilesMap, taskScheduleMap };
 
             // Overall Project Progress Summary + Lencana Emas & Total Masalah
             let totalAssignments = 0;
@@ -8945,13 +9896,13 @@
                             <div>
                                 <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
                                     <label for="revComposerText" class="text-[11px] font-bold text-slate-600">Catatan Revisi / Feedback Guru <span class="text-slate-400 font-normal">(Bisa tekan Ctrl+V screenshot!)</span></label>
-                                    <button id="revComposerAiBtn" type="button" onclick="polishRevisionWithAi(this)"
+                                    ${ANIBOT_FEATURE_ENABLED ? `<button id="revComposerAiBtn" type="button" onclick="polishRevisionWithAi(this)"
                                         class="px-2.5 py-1 rounded-lg bg-[#EEF2FF] hover:bg-[#6366F1] text-[#4338CA] hover:text-white border border-[#C7D2FE] text-[10.5px] font-extrabold transition cursor-pointer">
                                         ✨ Rapikan dengan AI
-                                    </button>
+                                    </button>` : ''}
                                 </div>
                                 <textarea id="revComposerText" rows="4"
-                                    placeholder="Tulis poin singkat perbaikan (misal: tangan kaku, lighting terlalu gelap) lalu klik ✨ Rapikan dengan AI, atau tekan Ctrl+V untuk menempel screenshot..."
+                                    placeholder="${ANIBOT_FEATURE_ENABLED ? 'Tulis poin singkat perbaikan (misal: tangan kaku, lighting terlalu gelap) lalu klik ✨ Rapikan dengan AI, atau tekan Ctrl+V untuk menempel screenshot...' : 'Tulis catatan perbaikan / arahan untuk siswa, atau tekan Ctrl+V untuk menempel screenshot...'}"
                                     class="w-full px-3.5 py-2.5 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]"></textarea>
                             </div>
 
@@ -9140,6 +10091,7 @@
                 });
             }
             loadProjectTracker();
+            if (staffTimelineState.loaded) loadStaffTimelines();
         };
 
         // ==================== PAPAN PENGUMUMAN GLOBAL (ADMIN BROADCAST) ====================
@@ -10307,6 +11259,21 @@
             if (error) { showToast(`Gagal ubah deadline: ${error.message}`); return; }
             showToast('Deadline tugas project diperbarui ✓');
             loadProjectTracker();
+            if (staffTimelineState.loaded) loadStaffTimelines();
+        };
+
+        global.updateProjectStartDate = async function (taskId, newStartDate) {
+            const taskObj = (projectDataCache.allTasks || []).find((x) => x.id === taskId);
+            if (newStartDate && taskObj?.due_date && newStartDate > String(taskObj.due_date).slice(0, 10)) {
+                showToast('Tanggal mulai tidak boleh melewati deadline tugas.');
+                renderProjectTrackerBody();
+                return;
+            }
+            const res = await saveTaskStartDate(taskId, newStartDate);
+            if (!res.ok) { showToast(`Gagal ubah tanggal mulai: ${res.error || ''}`); return; }
+            if (projectDataCache) projectDataCache.taskScheduleMap = res.map || {};
+            showToast(newStartDate ? 'Tanggal mulai tugas tersimpan ke Schedule Timeline ✓' : 'Tanggal mulai dikembalikan ke otomatis ✓');
+            if (staffTimelineState.loaded) loadStaffTimelines();
         };
 
         global.deleteProjectTask = async function (taskId) {
@@ -10570,11 +11537,17 @@
             const title = document.getElementById('projTitle').value.trim();
             const stage = document.getElementById('projStage').value;
             const subconc = document.getElementById('projSubconc').value || null;
+            const startDate = (document.getElementById('projStartDate')?.value || '').trim() || null;
             const dueDate = document.getElementById('projDueDate').value || null;
             const desc = document.getElementById('projDesc').value.trim();
             const fileListRaw = (document.getElementById('projFileList')?.value || '').trim();
 
             if (!title) return;
+            if (startDate && dueDate && startDate > dueDate) {
+                fb.className = 'text-xs font-semibold text-[#E11D48]';
+                fb.textContent = 'Tanggal mulai tidak boleh lebih lambat dari tanggal deadline.';
+                return;
+            }
             btn.disabled = true;
             btn.textContent = 'Menyimpan...';
 
@@ -10582,6 +11555,10 @@
                 title, pipeline_stage: stage, sub_concentration: subconc,
                 due_date: dueDate, description: desc || null, created_by: currentUser.id
             }).select().single();
+
+            if (!error && created?.id && startDate) {
+                await saveTaskStartDate(created.id, startDate);
+            }
 
             if (!error && created?.id && fileListRaw) {
                 const parsedFiles = parseFileSpecsInput(fileListRaw);
@@ -11577,7 +12554,7 @@
                             }).join('')}
                         </div>
 
-                        <div class="bg-[#EEF2FF]/60 border border-[#C7D2FE] rounded-xl p-3.5 space-y-2.5">
+                        ${ANIBOT_FEATURE_ENABLED ? `<div class="bg-[#EEF2FF]/60 border border-[#C7D2FE] rounded-xl p-3.5 space-y-2.5">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <span class="text-xs font-extrabold text-[#3730A3]">✨ Asisten AI — Narasi Rapor &amp; Saran Pembinaan</span>
                                 <button id="kpiAiSummaryBtn" type="button" onclick="generateStudentKpiAiSummary('${esc(s.id)}', this)"
@@ -11588,7 +12565,7 @@
                             <div id="kpiAiSummaryBox" class="text-xs text-slate-600 leading-relaxed">
                                 Klik <strong>✨ Analisis AI</strong> untuk membuat narasi evaluasi rapor &amp; 3 saran pembinaan khusus untuk ${esc(s.full_name || 'siswa ini')}.
                             </div>
-                        </div>
+                        </div>` : ''}
                     </div>
 
                     <div class="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 px-4 sm:px-5 py-3 border-t border-[#EDF1F7] bg-white shrink-0">
@@ -11814,12 +12791,354 @@
             await loadPendingPasswordResets();
         };
 
+        // ==================== SCHEDULE TIMELINE SISWA (MONITORING & ACC GURU/ADMIN) ====================
+        const staffTimelineState = {
+            loaded: false,
+            students: [],
+            allTasks: [],
+            subMapByStudent: {},
+            ackByStudent: {},
+            scheduleMap: {},
+            checklistColsMap: null,
+            checklistRowMap: {},
+            selectedStudentId: '',
+            scope: role === 'mentor' ? 'mine' : 'all',
+            classFilter: '',
+            subconcFilter: '',
+            statusFilter: '',
+            search: '',
+            uiState: { scale: 'weekly', stageFilter: '', viewMode: 'both' }
+        };
+
+        function getStaffSelectedStudentRows(stu) {
+            if (!stu) return [];
+            const tasks = filterRelevantTasksForStudent(staffTimelineState.allTasks || [], stu);
+            const sMap = staffTimelineState.subMapByStudent[stu.id] || {};
+            const ack = staffTimelineState.ackByStudent[stu.id] || normalizeTimelineAck({});
+            return computeProjectScheduleRows(tasks, sMap, ack, getJakartaYmd(new Date()), {
+                scheduleMap: staffTimelineState.scheduleMap || {},
+                student: stu,
+                checklistColsMap: staffTimelineState.checklistColsMap,
+                checklistRowData: staffTimelineState.checklistRowMap?.[stu.id] || {}
+            });
+        }
+
+        global.staffTl_setScale = (sc) => { staffTimelineState.uiState.scale = sc; renderStaffTimelines(); };
+        global.staffTl_setStageFilter = (st) => { staffTimelineState.uiState.stageFilter = st; renderStaffTimelines(); };
+        global.staffTl_setViewMode = (vm) => { staffTimelineState.uiState.viewMode = vm; renderStaffTimelines(); };
+        global.staffTl_printPdf = () => {
+            const stu = (staffTimelineState.students || []).find((s) => s.id === staffTimelineState.selectedStudentId);
+            if (!stu) return;
+            printAccTimelinePdf(stu, getStaffSelectedStudentRows(stu));
+        };
+
+        global.staffTl_accTask = async (taskId, btn) => {
+            const sid = staffTimelineState.selectedStudentId;
+            if (!sid || !taskId) return;
+            const prevTxt = btn ? btn.textContent : '';
+            if (btn) { btn.disabled = true; btn.textContent = 'Meng-ACC...'; }
+            const nowIso = new Date().toISOString();
+            const existing = staffTimelineState.subMapByStudent[sid]?.[taskId];
+            const { error } = await supabase.from('project_submissions').upsert({
+                project_task_id: taskId,
+                student_id: sid,
+                status: 'selesai',
+                revision_count: Number(existing?.revision_count || 0),
+                reviewed_by: currentUser.id,
+                updated_at: nowIso
+            }, { onConflict: 'project_task_id,student_id' });
+            if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+            if (error) {
+                showToast(`Gagal meng-ACC tugas: ${error.message}`);
+                return;
+            }
+            const taskObj = (staffTimelineState.allTasks || []).find((t) => t.id === taskId);
+            await appendFeedbackLogEntry(sid, {
+                at: nowIso,
+                task_id: taskId,
+                task_title: taskObj?.title || 'Tugas Project',
+                status: 'selesai',
+                revision_no: Number(existing?.revision_count || 0),
+                feedback: 'Tugas disetujui (ACC) — tombol Selesai di Schedule Timeline siswa dibuka.',
+                reviewer_name: currentUser.full_name || currentUser.username || 'Guru'
+            });
+            sendAniTrackPush({
+                mode: 'submission_review',
+                student_id: sid,
+                title: `✅ Di-ACC: ${taskObj?.title || 'Tugas Project'}`,
+                body: 'Tugas sudah di-ACC pembimbing! Buka menu Timeline untuk menandai tugas Selesai.'
+            });
+            showToast('✅ Tugas di-ACC! Gembok tombol Selesai di akun siswa sudah terbuka.');
+            await Promise.all([loadStaffTimelines(), loadProjectTracker()]);
+        };
+
+        global.staffTl_revokeAcc = async (taskId, btn) => {
+            const sid = staffTimelineState.selectedStudentId;
+            if (!sid || !taskId) return;
+            if (!confirm('Batalkan ACC untuk tugas ini? Tombol Selesai di akun siswa akan terkunci kembali.')) return;
+            if (btn) btn.disabled = true;
+            const existing = staffTimelineState.subMapByStudent[sid]?.[taskId];
+            const { error } = await supabase.from('project_submissions').upsert({
+                project_task_id: taskId,
+                student_id: sid,
+                status: 'menunggu_review',
+                revision_count: Number(existing?.revision_count || 0),
+                reviewed_by: currentUser.id,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'project_task_id,student_id' });
+            if (btn) btn.disabled = false;
+            if (error) {
+                showToast(`Gagal membatalkan ACC: ${error.message}`);
+                return;
+            }
+            showToast('ACC dibatalkan — tombol Selesai siswa dikunci kembali.');
+            await Promise.all([loadStaffTimelines(), loadProjectTracker()]);
+        };
+
+        global.staffTl_revisiTask = (taskId) => {
+            const sid = staffTimelineState.selectedStudentId;
+            if (!sid || !taskId) return;
+            if (typeof global.openRevisionComposerModal === 'function') {
+                global.openRevisionComposerModal(taskId, sid);
+            } else {
+                showToast('Buka tab Project Tracker untuk menulis catatan revisi.');
+            }
+        };
+
+        async function loadStaffTimelines() {
+            const box = document.getElementById('staffTimelineContainer');
+            if (!box) return;
+            if (!staffTimelineState.loaded) {
+                box.innerHTML = `<div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-10 text-center text-sm text-slate-400">Memuat Schedule Timeline siswa...</div>`;
+            }
+            const [stuRes, taskRes, subRes, ackRes, schedMap, ckColsMap, ckRowsRes] = await Promise.all([
+                supabase.from('profiles').select('id, full_name, username, class_name, sub_concentration, mentor_id, avatar_url, project_drive_url').eq('role', 'student').order('full_name', { ascending: true }),
+                supabase.from('project_tasks').select('*').order('due_date', { ascending: true }),
+                supabase.from('project_submissions').select('*'),
+                supabase.from('app_settings').select('key, value, updated_at').like('key', `${STUDENT_TIMELINE_PREFIX}%`),
+                loadTaskScheduleMap(),
+                loadChecklistColsMap(),
+                supabase.from('app_settings').select('key, value, updated_at').like('key', `${CHECKLIST_ROW_PREFIX}%`)
+            ]);
+            staffTimelineState.students = stuRes.data || [];
+            staffTimelineState.allTasks = taskRes.data || [];
+            staffTimelineState.scheduleMap = schedMap || {};
+            staffTimelineState.checklistColsMap = ckColsMap || null;
+            staffTimelineState.checklistRowMap = parseChecklistRowMap(ckRowsRes?.data || []);
+
+            const byStuSub = {};
+            (subRes.data || []).forEach((ps) => {
+                if (!ps.student_id || !ps.project_task_id) return;
+                if (!byStuSub[ps.student_id]) byStuSub[ps.student_id] = {};
+                byStuSub[ps.student_id][ps.project_task_id] = ps;
+            });
+            staffTimelineState.subMapByStudent = byStuSub;
+
+            const byStuAck = {};
+            (ackRes.data || []).forEach((row) => {
+                const sid = String(row.key || '').slice(STUDENT_TIMELINE_PREFIX.length);
+                if (!sid) return;
+                byStuAck[sid] = normalizeTimelineAck(row.value);
+            });
+            staffTimelineState.ackByStudent = byStuAck;
+            staffTimelineState.loaded = true;
+            renderStaffTimelines();
+        }
+
+        function renderStaffTimelines() {
+            const box = document.getElementById('staffTimelineContainer');
+            if (!box) return;
+            const allStu = staffTimelineState.students || [];
+            const isMentorOnly = role === 'mentor' && !isAnyAdmin(currentUser);
+
+            if (staffTimelineState.selectedStudentId) {
+                const stu = allStu.find((s) => s.id === staffTimelineState.selectedStudentId);
+                if (stu) {
+                    const rows = getStaffSelectedStudentRows(stu);
+                    box.innerHTML = `
+                        <div class="space-y-4">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <button type="button" onclick="selectStaffTimelineStudent('')"
+                                    class="px-3.5 py-2 rounded-xl bg-white border border-[#E2E8F0] hover:border-[#0095FF] text-xs font-extrabold text-[#1E293B] hover:text-[#0082E6] shadow-2xs transition cursor-pointer">
+                                    ← Kembali ke Daftar Siswa
+                                </button>
+                                <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                                    <span><strong>${esc(stu.full_name)}</strong> • ${esc(stu.class_name || '-')} • ${esc(stu.sub_concentration || 'Umum')}</span>
+                                    ${stu.project_drive_url ? `<a href="${esc(stu.project_drive_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-[#EAF4FF] text-[#0082E6] font-bold hover:underline">📁 Buka Drive Siswa</a>` : ''}
+                                </div>
+                            </div>
+                            ${renderAccTimelineWorkspaceHtml({
+                                prefix: 'staffTl',
+                                student: stu,
+                                rows,
+                                uiState: staffTimelineState.uiState,
+                                isStaff: true
+                            })}
+                        </div>`;
+                    return;
+                }
+                staffTimelineState.selectedStudentId = '';
+            }
+
+            const scopedStudents = allStu.filter((s) => {
+                if (isMentorOnly && staffTimelineState.scope === 'mine') {
+                    return s.mentor_id === currentUser.id;
+                }
+                return true;
+            });
+
+            const enriched = scopedStudents.map((s) => {
+                const rows = getStaffSelectedStudentRows(s);
+                const m = computeTimelineMetrics(rows);
+                return { student: s, rows, m };
+            });
+
+            const totalStu = enriched.length;
+            const stuWithWaiting = enriched.filter((x) => x.m.waitingAccCount > 0).length;
+            const stuWithLate = enriched.filter((x) => x.m.lateCount > 0).length;
+            const totalAccDone = enriched.reduce((sum, x) => sum + x.m.accCount, 0);
+            const totalTasksAll = enriched.reduce((sum, x) => sum + x.m.total, 0);
+
+            const classList = [...new Set(scopedStudents.map((s) => s.class_name).filter(Boolean))].sort();
+            const q = String(staffTimelineState.search || '').trim().toLowerCase();
+
+            const filtered = enriched.filter((x) => {
+                if (staffTimelineState.classFilter && x.student.class_name !== staffTimelineState.classFilter) return false;
+                if (staffTimelineState.subconcFilter && x.student.sub_concentration !== staffTimelineState.subconcFilter) return false;
+                if (staffTimelineState.statusFilter === 'waiting' && x.m.waitingAccCount === 0) return false;
+                if (staffTimelineState.statusFilter === 'late' && x.m.lateCount === 0) return false;
+                if (staffTimelineState.statusFilter === 'revisi' && x.m.revisiCount === 0) return false;
+                if (staffTimelineState.statusFilter === 'done' && !(x.m.total > 0 && x.m.accCount === x.m.total)) return false;
+                if (q) {
+                    const hay = `${x.student.full_name || ''} ${x.student.username || ''} ${x.student.class_name || ''} ${x.student.sub_concentration || ''}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            }).sort((a, b) => {
+                if ((a.m.waitingAccCount > 0) !== (b.m.waitingAccCount > 0)) return b.m.waitingAccCount - a.m.waitingAccCount;
+                if ((a.m.lateCount > 0) !== (b.m.lateCount > 0)) return b.m.lateCount - a.m.lateCount;
+                return String(a.student.full_name || '').localeCompare(String(b.student.full_name || ''));
+            });
+
+            box.innerHTML = `
+                <div class="space-y-4">
+                    <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-5 space-y-4">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <h2 class="text-lg sm:text-xl font-extrabold text-[#1E293B]">📅 Schedule Timeline &amp; ACC Tugas Siswa</h2>
+                                <p class="text-xs text-slate-500 mt-0.5">Deadline mengikuti tugas project yang disetting guru. ACC tugas di sini atau di Project Tracker untuk membuka gembok tombol <strong>✅ Selesai</strong> siswa.</p>
+                            </div>
+                            ${isMentorOnly ? `
+                            <div class="inline-flex rounded-xl bg-[#F3F6FB] p-1 text-xs font-bold shrink-0">
+                                <button type="button" onclick="setStaffTimelineFilter('scope', 'mine')" class="px-3 py-1.5 rounded-lg cursor-pointer ${staffTimelineState.scope === 'mine' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Bimbingan Saya</button>
+                                <button type="button" onclick="setStaffTimelineFilter('scope', 'all')" class="px-3 py-1.5 rounded-lg cursor-pointer ${staffTimelineState.scope === 'all' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Semua Siswa</button>
+                            </div>` : ''}
+                        </div>
+
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div class="rounded-xl bg-[#F7FAFF] border border-[#EDF1F7] p-3.5">
+                                <div class="text-[11px] font-bold text-slate-500">Total Siswa Dipantau</div>
+                                <div class="text-xl font-extrabold font-mono text-[#1E293B] mt-0.5">${totalStu}</div>
+                            </div>
+                            <div class="rounded-xl ${stuWithWaiting > 0 ? 'bg-[#EAF4FF] border-[#BAE6FD]' : 'bg-[#FAFBFD] border-[#EDF1F7]'} border p-3.5">
+                                <div class="text-[11px] font-bold ${stuWithWaiting > 0 ? 'text-[#0082E6]' : 'text-slate-500'}">Siswa Menunggu ACC</div>
+                                <div class="text-xl font-extrabold font-mono ${stuWithWaiting > 0 ? 'text-[#0082E6]' : 'text-[#1E293B]'} mt-0.5">${stuWithWaiting}</div>
+                            </div>
+                            <div class="rounded-xl ${stuWithLate > 0 ? 'bg-[#FFF0F4] border-[#FECDD6]' : 'bg-[#FAFBFD] border-[#EDF1F7]'} border p-3.5">
+                                <div class="text-[11px] font-bold ${stuWithLate > 0 ? 'text-[#E11D48]' : 'text-slate-500'}">Ada Tugas Telat DL</div>
+                                <div class="text-xl font-extrabold font-mono ${stuWithLate > 0 ? 'text-[#E11D48]' : 'text-[#1E293B]'} mt-0.5">${stuWithLate}</div>
+                            </div>
+                            <div class="rounded-xl bg-[#F0FDF4] border border-[#DCFCE7] p-3.5">
+                                <div class="text-[11px] font-bold text-[#15803D]">Total Tugas Di-ACC</div>
+                                <div class="text-xl font-extrabold font-mono text-[#15803D] mt-0.5">${totalAccDone}/${totalTasksAll}</div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+                            <input type="text" value="${esc(staffTimelineState.search)}" oninput="setStaffTimelineFilter('search', this.value)"
+                                placeholder="Cari nama siswa atau kelas..."
+                                class="px-3.5 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                            <select onchange="setStaffTimelineFilter('classFilter', this.value)" class="px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-[#0095FF]">
+                                <option value="">Semua Kelas</option>
+                                ${classList.map((c) => `<option value="${esc(c)}" ${staffTimelineState.classFilter === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                            </select>
+                            <select onchange="setStaffTimelineFilter('subconcFilter', this.value)" class="px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-[#0095FF]">
+                                <option value="">Semua Sub-Konsentrasi</option>
+                                ${SUBCONCS.map((sc) => `<option value="${esc(sc)}" ${staffTimelineState.subconcFilter === sc ? 'selected' : ''}>${esc(sc)}</option>`).join('')}
+                            </select>
+                            <select onchange="setStaffTimelineFilter('statusFilter', this.value)" class="px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-[#0095FF]">
+                                <option value="">Semua Status</option>
+                                <option value="waiting" ${staffTimelineState.statusFilter === 'waiting' ? 'selected' : ''}>📤 Ada Menunggu ACC</option>
+                                <option value="late" ${staffTimelineState.statusFilter === 'late' ? 'selected' : ''}>🔴 Ada Tugas Telat</option>
+                                <option value="revisi" ${staffTimelineState.statusFilter === 'revisi' ? 'selected' : ''}>⚠️ Ada Revisi</option>
+                                <option value="done" ${staffTimelineState.statusFilter === 'done' ? 'selected' : ''}>✅ Semua Sudah ACC</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    ${filtered.length ? `
+                    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                        ${filtered.map(({ student: s, m }) => `
+                            <div onclick="selectStaffTimelineStudent('${esc(s.id)}')"
+                                class="bg-white border ${m.waitingAccCount > 0 ? 'border-[#BAE6FD]' : (m.lateCount > 0 ? 'border-[#FECDD6]' : 'border-[#EDF1F7]')} hover:border-[#0095FF] rounded-2xl shadow-card hover:shadow-cardHover p-4 space-y-3 cursor-pointer transition">
+                                <div class="flex items-start justify-between gap-2.5">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        ${renderAvatarMarkup(s, 'w-10 h-10 text-xs')}
+                                        <div class="min-w-0">
+                                            <div class="text-sm font-extrabold text-[#1E293B] truncate">${esc(s.full_name)}</div>
+                                            <div class="text-[11px] text-slate-500 truncate">${esc(s.class_name || '-')} • ${esc(s.sub_concentration || 'Umum')}</div>
+                                        </div>
+                                    </div>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${m.accCount === m.total && m.total > 0 ? 'bg-[#DCFCE7] text-[#15803D]' : (m.waitingAccCount > 0 ? 'bg-[#EAF4FF] text-[#0082E6]' : 'bg-slate-100 text-slate-500')}">
+                                        ${m.accCount}/${m.total} ACC
+                                    </span>
+                                </div>
+
+                                <div class="space-y-1.5">
+                                    <div class="flex items-center justify-between text-[11px]">
+                                        <span class="font-semibold text-slate-500">Selesai dicentang: ${m.doneCount}/${m.total} • ACC: ${m.accPct}%</span>
+                                        <span class="font-mono font-extrabold text-[#1E293B]">${m.accPct}%</span>
+                                    </div>
+                                    <div class="h-2 rounded-full bg-slate-100 overflow-hidden">
+                                        <div class="h-full rounded-full transition-all" style="width:${m.accPct}%;background:${m.lateCount > 0 ? '#E11D48' : (m.accPct === 100 ? '#16A34A' : '#0095FF')};"></div>
+                                    </div>
+                                </div>
+
+                                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F1F5F9] text-[10.5px]">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        ${m.waitingAccCount > 0 ? `<span class="px-2 py-0.5 rounded bg-[#EAF4FF] text-[#0082E6] font-extrabold">📤 ${m.waitingAccCount} Minta ACC</span>` : ''}
+                                        ${m.lateCount > 0 ? `<span class="px-2 py-0.5 rounded bg-[#FFF0F4] text-[#E11D48] font-extrabold">🔴 ${m.lateCount} Telat</span>` : ''}
+                                        ${m.revisiCount > 0 ? `<span class="px-2 py-0.5 rounded bg-[#FFF6D6] text-[#B45309] font-extrabold">📝 ${m.revisiCount} Revisi</span>` : ''}
+                                        ${!m.waitingAccCount && !m.lateCount && !m.revisiCount ? `<span class="text-slate-400">Aman</span>` : ''}
+                                    </div>
+                                    <span class="font-extrabold text-[#0082E6]">Buka Timeline →</span>
+                                </div>
+                            </div>`).join('')}
+                    </div>` : `
+                    <div class="bg-white border border-[#EDF1F7] rounded-2xl p-10 text-center text-xs text-slate-400">
+                        Tidak ada siswa yang sesuai dengan filter pencarian.
+                    </div>`}
+                </div>`;
+        }
+
+        global.selectStaffTimelineStudent = (studentId) => {
+            staffTimelineState.selectedStudentId = studentId || '';
+            renderStaffTimelines();
+            global.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        global.setStaffTimelineFilter = (key, value) => {
+            staffTimelineState[key] = value;
+            renderStaffTimelines();
+        };
+
         global.refreshAllData = async function (opts = {}) {
             const silent = Boolean(opts && opts.silent);
             const icon = document.getElementById('refreshIcon');
             if (!silent) icon?.classList.add('animate-spin');
             await Promise.all([loadGlobalAnnouncement(), refreshMetrics(), loadMaterials(), loadDailyTaskFeed(), loadProjectTracker(), loadPendingPasswordResets(), extraRefresh()]);
             if (kpiDataCache.loaded || activeTab === 'kpi') await loadKpiDashboard();
+            if (staffTimelineState.loaded || activeTab === 'timeline') await loadStaffTimelines();
             if (!silent) setTimeout(() => icon?.classList.remove('animate-spin'), 400);
         };
 
@@ -11852,7 +13171,7 @@
             .then(() => loadKpiDashboard())
             .catch(() => {});
 
-        return { refreshMetrics, loadMaterials, loadDailyTaskFeed, loadProjectTracker, loadKpiDashboard };
+        return { refreshMetrics, loadMaterials, loadDailyTaskFeed, loadProjectTracker, loadKpiDashboard, loadStaffTimelines };
     }
 
     global.AniTrack = {
@@ -11964,6 +13283,18 @@
         buildDashboardCalendarWidgetHtml,
         buildCalendarAndGanttHtml,
         openStudentCalendarModal,
+        STUDENT_TIMELINE_PREFIX,
+        PROJECT_SCHEDULE_MAP_KEY,
+        parseTaskScheduleMap,
+        loadTaskScheduleMap,
+        saveTaskStartDate,
+        loadStudentTimelineAck,
+        saveStudentTimelineAck,
+        computeProjectScheduleRows,
+        computeTimelineMetrics,
+        buildAccScheduleGanttHtml,
+        renderStudentDashTimelineCard,
+        initStudentTimelineController,
         openFeedbackHistoryModal,
         getWeekKey,
         getWeekRangeInfo,

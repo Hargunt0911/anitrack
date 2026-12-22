@@ -604,7 +604,22 @@ CREATE POLICY "app_settings_select_scoped" ON public.app_settings
                 key NOT LIKE 'proj_checklist_row::%'
                 OR key = 'proj_checklist_row::' || public.anitrack_current_user_id()::text
             )
+            AND (
+                key NOT LIKE 'student_timeline::%'
+                OR key = 'student_timeline::' || public.anitrack_current_user_id()::text
+            )
         )
+    );
+
+CREATE POLICY "app_settings_write_student_timeline" ON public.app_settings
+    FOR ALL TO anon, authenticated
+    USING (
+        public.anitrack_current_user_id() IS NOT NULL
+        AND key = 'student_timeline::' || public.anitrack_current_user_id()::text
+    )
+    WITH CHECK (
+        public.anitrack_current_user_id() IS NOT NULL
+        AND key = 'student_timeline::' || public.anitrack_current_user_id()::text
     );
 
 CREATE POLICY "app_settings_write_superadmin" ON public.app_settings
@@ -635,6 +650,7 @@ CREATE POLICY "app_settings_write_mentor" ON public.app_settings
             OR key LIKE 'parent_watch::%'
             OR key LIKE 'parent_token::%'
             OR key LIKE 'proj_archive::%'
+            OR key LIKE 'student_timeline::%'
         )
     )
     WITH CHECK (
@@ -647,6 +663,7 @@ CREATE POLICY "app_settings_write_mentor" ON public.app_settings
             OR key LIKE 'parent_watch::%'
             OR key LIKE 'parent_token::%'
             OR key LIKE 'proj_archive::%'
+            OR key LIKE 'student_timeline::%'
         )
     );
 
