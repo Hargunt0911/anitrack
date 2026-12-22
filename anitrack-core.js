@@ -12802,7 +12802,7 @@
             checklistColsMap: null,
             checklistRowMap: {},
             selectedStudentId: '',
-            scope: role === 'mentor' ? 'mine' : 'all',
+            scope: expectedRole === 'mentor' ? 'mine' : 'all',
             classFilter: '',
             subconcFilter: '',
             statusFilter: '',
@@ -12949,7 +12949,7 @@
             const box = document.getElementById('staffTimelineContainer');
             if (!box) return;
             const allStu = staffTimelineState.students || [];
-            const isMentorOnly = role === 'mentor' && !isAnyAdmin(currentUser);
+            const isMentorOnly = expectedRole === 'mentor' && !isAnyAdmin(currentUser);
 
             if (staffTimelineState.selectedStudentId) {
                 const stu = allStu.find((s) => s.id === staffTimelineState.selectedStudentId);
@@ -13078,12 +13078,14 @@
 
                     ${filtered.length ? `
                     <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-                        ${filtered.map(({ student: s, m }) => `
+                        ${filtered.map(({ student: s, m }, idx) => `
                             <div onclick="selectStaffTimelineStudent('${esc(s.id)}')"
                                 class="bg-white border ${m.waitingAccCount > 0 ? 'border-[#BAE6FD]' : (m.lateCount > 0 ? 'border-[#FECDD6]' : 'border-[#EDF1F7]')} hover:border-[#0095FF] rounded-2xl shadow-card hover:shadow-cardHover p-4 space-y-3 cursor-pointer transition">
                                 <div class="flex items-start justify-between gap-2.5">
                                     <div class="flex items-center gap-2.5 min-w-0">
-                                        ${renderAvatarMarkup(s, 'w-10 h-10 text-xs')}
+                                        <div class="w-10 h-10 rounded-full ${AVATAR_PALETTE[idx % AVATAR_PALETTE.length]} font-bold text-xs flex items-center justify-center shrink-0 overflow-hidden">
+                                            ${renderAvatarMarkup(s.avatar_url, s.full_name)}
+                                        </div>
                                         <div class="min-w-0">
                                             <div class="text-sm font-extrabold text-[#1E293B] truncate">${esc(s.full_name)}</div>
                                             <div class="text-[11px] text-slate-500 truncate">${esc(s.class_name || '-')} • ${esc(s.sub_concentration || 'Umum')}</div>
