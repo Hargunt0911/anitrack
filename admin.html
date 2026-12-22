@@ -17,6 +17,7 @@
     <meta name="apple-mobile-web-app-title" content="AniTrack" />
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -202,15 +203,6 @@
                         </svg>
                         <span class="sidebar-label hidden text-xs font-semibold whitespace-nowrap">Project Update</span>
                         <span class="nav-tooltip hidden lg:block absolute left-14 z-50 px-2.5 py-1 rounded-lg bg-[#1E293B] text-white text-[11px] font-medium whitespace-nowrap shadow-md">Project Update (PJ Subkon)</span>
-                    </button>
-
-                    <button onclick="switchTab('timeline')" data-tab="timeline"
-                        class="tab-link nav-item relative w-full h-11 rounded-xl flex items-center justify-center gap-3 px-2.5 text-slate-400 hover:text-[#0095FF] hover:bg-[#F4F8FF] transition cursor-pointer">
-                        <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3M4 11h16M5 5h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2zm3 10h5m-1 3h6" />
-                        </svg>
-                        <span class="sidebar-label hidden text-xs font-semibold whitespace-nowrap">Timeline</span>
-                        <span class="nav-tooltip hidden lg:block absolute left-14 z-50 px-2.5 py-1 rounded-lg bg-[#1E293B] text-white text-[11px] font-medium whitespace-nowrap shadow-md">Schedule Timeline Siswa</span>
                     </button>
 
                     <button onclick="switchTab('kpi')" data-tab="kpi"
@@ -831,10 +823,26 @@
                     </div>
                 </section>
 
-                <!-- ==================== TAB 2B: PROJECT TRACKER (DEADLINE & REVISI) ==================== -->
+                <!-- ==================== TAB 2B: PROJECT TRACKER (DEADLINE, REVISI & SCHEDULE TIMELINE) ==================== -->
                 <section id="tab-projects" class="hidden space-y-5">
                     <div id="staffProjectSummary"></div>
 
+                    <!-- Switch Mode: Daftar & Review vs Schedule Timeline Siswa -->
+                    <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button id="staffProjViewListBtn" type="button" onclick="setStaffProjectViewMode('list')"
+                                class="px-3.5 py-2 rounded-xl bg-[#0095FF] text-white text-xs font-extrabold shadow-blueGlow transition cursor-pointer">
+                                📋 Daftar Tugas &amp; Review
+                            </button>
+                            <button id="staffProjViewTimelineBtn" type="button" onclick="setStaffProjectViewMode('timeline')"
+                                class="px-3.5 py-2 rounded-xl bg-[#F3F6FB] text-slate-600 hover:bg-[#EAF4FF] text-xs font-extrabold transition cursor-pointer">
+                                📅 Schedule Timeline Siswa
+                            </button>
+                        </div>
+                        <span class="text-[11px] text-slate-400 hidden sm:inline">Timeline otomatis mengikuti laporan selesai siswa &amp; bisa di-export ke Excel (.xlsx)</span>
+                    </div>
+
+                    <div id="staffProjectsListPanel" class="space-y-5">
                     <!-- Toolbar & Filter Project Tracker (1 Baris Langsung Pakai) -->
                     <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
                         <div class="flex flex-wrap items-center gap-2">
@@ -962,16 +970,16 @@
                     </div>
 
                     <div id="projectTasksContainer" class="space-y-4"></div>
+                    </div>
+
+                    <div id="staffProjectsTimelinePanel" class="hidden space-y-4">
+                        <div id="staffTimelineContainer" class="space-y-4"></div>
+                    </div>
                 </section>
 
                 <!-- ==================== TAB 2C: PROJECT UPDATE (SPREADSHEET PJ SUB-KONSENTRASI) ==================== -->
                 <section id="tab-project-update" class="hidden space-y-5">
                     <div id="projectUpdateContainer" class="space-y-4"></div>
-                </section>
-
-                <!-- ==================== TAB 2C2: SCHEDULE TIMELINE SISWA ==================== -->
-                <section id="tab-timeline" class="hidden space-y-5">
-                    <div id="staffTimelineContainer" class="space-y-4"></div>
                 </section>
 
                 <!-- ==================== TAB 2D: KPI SISWA ==================== -->
@@ -1715,6 +1723,10 @@
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5M5.25 9.75V20a1 1 0 001 1h4v-6h3.5v6h4a1 1 0 001-1V9.75" /></svg>
                     <span class="text-[10px] font-semibold">Home</span>
                 </button>
+                <button onclick="switchTab('materials')" data-tab="materials" class="mob-link flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl text-slate-400 cursor-pointer">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
+                    <span class="text-[10px] font-semibold">Materi</span>
+                </button>
                 <button onclick="switchTab('tasks')" data-tab="tasks" class="mob-link flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl text-slate-400 cursor-pointer">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" /></svg>
                     <span class="text-[10px] font-semibold">Task</span>
@@ -1722,10 +1734,6 @@
                 <button onclick="switchTab('projects')" data-tab="projects" class="mob-link flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl text-slate-400 cursor-pointer">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" /></svg>
                     <span class="text-[10px] font-semibold">Tracker</span>
-                </button>
-                <button onclick="switchTab('timeline')" data-tab="timeline" class="mob-link flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl text-slate-400 cursor-pointer">
-                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3M4 11h16M5 5h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2zm3 10h5m-1 3h6" /></svg>
-                    <span class="text-[10px] font-semibold">Timeline</span>
                 </button>
                 <button onclick="switchTab('project-update')" data-tab="project-update" class="mob-link flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl text-slate-400 cursor-pointer">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M3 14h18M9 4v16M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z" /></svg>
@@ -1735,7 +1743,7 @@
         </nav>
     </div>
 
-    <script src="./anitrack-core.js?v=20261222e"></script>
+    <script src="./anitrack-core.js?v=20261222f"></script>
     <script>
         (function () {
             const A = window.AniTrack;
@@ -1767,7 +1775,6 @@
                     tasks: 'Daily Task',
                     projects: 'Project Tracker',
                     'project-update': 'Project Update',
-                    timeline: 'Schedule Timeline',
                     kpi: 'KPI Siswa',
                     plotting: 'Akun & Plotting',
                     storage: 'Drive & Backup',
