@@ -7278,7 +7278,7 @@
                 (s.class_name || '').toLowerCase().includes(q) ||
                 (s.sub_concentration || '').toLowerCase().includes(q)
             );
-            const maxDailyShow = filteredReviews.length > 0 ? 5 : 7;
+            const maxDailyShow = filteredReviews.length > 0 ? 10 : 14;
             const dailySectionHtml = !allMissing.length
                 ? `<div class="rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] px-4 py-5 text-center space-y-1">
                         <div class="text-xl">🎉</div>
@@ -7286,30 +7286,22 @@
                    </div>`
                 : (!filteredMissing.length
                     ? `<div class="py-6 text-center text-xs text-slate-400">Tidak ada siswa belum Daily Task yang cocok dengan "${esc(q)}".</div>`
-                    : `<div class="space-y-2">
+                    : `<div class="space-y-2.5">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-xs font-extrabold text-[#1E293B]">⏰ Belum Daily Task Hari Ini (${filteredMissing.length})</span>
                                 ${filteredMissing.length > maxDailyShow ? `<button type="button" onclick="openDashboardDailyMissing()" class="text-[11px] font-bold text-[#0095FF] hover:underline cursor-pointer">Lihat semua (${filteredMissing.length}) →</button>` : ''}
                             </div>
-                            <div class="divide-y divide-[#F1F5F9]">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 ${filteredMissing.slice(0, maxDailyShow).map((s, idx) => {
                                     const avCls = AVATAR_PALETTE[idx % AVATAR_PALETTE.length];
-                                    const waUrl = getWhatsappUrl(s.whatsapp_number, `Halo ${s.full_name}, jangan lupa isi Daily Task AniTrack hari ini ya.`);
                                     return `
-                                        <div class="py-2 flex items-center justify-between gap-3">
-                                            <div class="flex items-center gap-2.5 min-w-0">
-                                                <div class="w-8 h-8 rounded-full ${avCls} font-bold text-[11px] flex items-center justify-center shrink-0 overflow-hidden">
-                                                    ${renderAvatarMarkup(s.avatar_url, s.full_name)}
-                                                </div>
-                                                <div class="min-w-0">
-                                                    <div class="text-xs font-bold text-[#1E293B] truncate">${esc(s.full_name)}</div>
-                                                    <div class="text-[10.5px] text-slate-400 truncate">${esc(s.class_name || '-')} • ${esc(s.sub_concentration || 'Belum pilih subkon')}</div>
-                                                </div>
+                                        <div class="px-2.5 py-2 rounded-xl bg-[#FAFBFD] border border-[#EDF1F7] flex items-center gap-2.5 min-w-0">
+                                            <div class="w-7 h-7 rounded-full ${avCls} font-bold text-[10.5px] flex items-center justify-center shrink-0 overflow-hidden">
+                                                ${renderAvatarMarkup(s.avatar_url, s.full_name)}
                                             </div>
-                                            <div class="shrink-0">
-                                                ${waUrl
-                                                    ? `<a href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-[#E7F9EE] hover:bg-[#16A34A] text-[#15803D] hover:text-white text-[11px] font-bold transition">💬 Ingatkan WA</a>`
-                                                    : `<span class="px-2 py-1 rounded-lg bg-slate-100 text-slate-400 text-[10.5px] font-semibold">Tanpa WA</span>`}
+                                            <div class="min-w-0 flex-1">
+                                                <div class="text-xs font-bold text-[#1E293B] truncate" title="${esc(s.full_name)}">${esc(s.full_name)}</div>
+                                                <div class="text-[10.5px] text-slate-400 truncate">${esc(s.class_name || '-')} • ${esc(s.sub_concentration || 'Belum pilih subkon')}</div>
                                             </div>
                                         </div>`;
                                 }).join('')}
@@ -8076,10 +8068,7 @@
                 `${filledTodayIds.size} dari ${studentList.length} siswa sudah mengisi Daily Task hari ini.`;
             document.getElementById('missingCountBadge').textContent = missingStudents.length;
             document.getElementById('missingStudentsList').innerHTML = missingStudents.length
-                ? missingStudents.map((s) => {
-                    const waUrl = getWhatsappUrl(s.whatsapp_number, `Halo ${s.full_name}, jangan lupa isi Daily Task AniTrack hari ini ya.`);
-                    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FFF6D6] text-[#9A7000] font-semibold">${esc(s.full_name)} <span class="font-mono text-[10px] opacity-75">(${esc(s.class_name || '-')})</span>${waUrl ? `<a href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" title="Ingatkan via WhatsApp" class="ml-0.5 px-1.5 py-0.5 rounded bg-[#16A34A] text-white text-[9.5px] font-bold hover:bg-[#15803D]">WA</a>` : ''}</span>`;
-                }).join('')
+                ? missingStudents.map((s) => `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFF6D6] text-[#9A7000] font-semibold">${esc(s.full_name)} <span class="font-mono text-[10px] opacity-75">(${esc(s.class_name || '-')})</span></span>`).join('')
                 : `<span class="text-[#3FA496] font-semibold">Semua siswa sudah mengisi Daily Task hari ini!</span>`;
 
             const period = document.getElementById('filterTaskPeriod')?.value || 'all';
