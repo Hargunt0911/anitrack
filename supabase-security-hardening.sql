@@ -587,6 +587,10 @@ CREATE POLICY "project_submissions_student_update" ON public.project_submissions
 -- 6G. app_settings (Kunci pengaturan rahasia & Project Update agar tidak bisa diubah siswa!)
 ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
 
+CREATE POLICY "app_settings_public_showcase_read" ON public.app_settings
+    FOR SELECT TO anon, authenticated
+    USING (key = 'showcase_gallery_v1');
+
 CREATE POLICY "app_settings_select_scoped" ON public.app_settings
     FOR SELECT TO anon, authenticated
     USING (

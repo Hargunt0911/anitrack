@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Galeri Karya Animasi — SMKN 4 Malang | AniTrack</title>
+    <meta name="description" content="Galeri Portofolio & Film Animasi Siswa Jurusan Animasi SMKN 4 Malang — dapat dilihat langsung oleh industri (DUDI), orang tua, dan publik tanpa login." />
+    <meta name="theme-color" content="#0F172A" />
+    <link rel="icon" type="image/png" href="./logo-anitrack.png" />
+    <link rel="apple-touch-icon" href="./logo-anitrack.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Plus Jakarta Sans', 'sans-serif'] },
+                    boxShadow: {
+                        card: '0 8px 24px -10px rgba(15, 23, 42, 0.08)',
+                        blueGlow: '0 10px 24px -8px rgba(0, 149, 255, 0.45)'
+                    }
+                }
+            }
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="./anitrack-core.js?v=20261222i"></script>
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; }
+        .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .line-clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+        html.anitrack-dark body { background-color: #0B1120 !important; color: #E2E8F0 !important; }
+        html.anitrack-dark .gk-surface { background-color: #111827 !important; border-color: #1F2937 !important; color: #F1F5F9 !important; }
+        html.anitrack-dark .gk-subtle { background-color: #1E293B !important; border-color: #334155 !important; color: #CBD5E1 !important; }
+        html.anitrack-dark .gk-text { color: #F8FAFC !important; }
+        html.anitrack-dark .gk-muted { color: #94A3B8 !important; }
+    </style>
+</head>
+
+<body class="bg-[#F3F6FB] text-[#1E293B] min-h-screen flex flex-col">
+    <!-- STICKY TOPBAR -->
+    <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-[#E2E8F0] gk-surface">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <a href="./karya.html" class="flex items-center gap-2.5 min-w-0">
+                <img src="./logo-smkn4.webp" alt="SMKN 4 Malang" class="w-9 h-9 object-contain shrink-0" />
+                <img src="./logo-anitrack.png" alt="AniTrack" class="w-8 h-8 object-contain shrink-0 hidden sm:block" />
+                <div class="min-w-0">
+                    <div class="text-sm sm:text-base font-extrabold text-[#0F172A] gk-text truncate leading-tight">Galeri Karya Animasi</div>
+                    <div class="text-[11px] font-semibold text-slate-500 gk-muted truncate">SMKN 4 Malang • Portofolio Publik</div>
+                </div>
+            </a>
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="shareGalleryUrl()"
+                    class="px-3 py-2 rounded-xl bg-[#F3F6FB] hover:bg-[#EAF4FF] border border-[#E2E8F0] text-slate-700 hover:text-[#0082E6] text-xs font-bold transition cursor-pointer gk-subtle"
+                    title="Salin link halaman galeri publik">
+                    🔗 <span class="hidden sm:inline">Bagikan</span>
+                </button>
+                <button type="button" onclick="AniTrack.toggleDarkMode()" aria-label="Ganti tema gelap atau terang"
+                    class="w-9 h-9 rounded-xl bg-[#F3F6FB] hover:bg-[#EAF4FF] border border-[#E2E8F0] text-slate-600 flex items-center justify-center text-sm transition cursor-pointer gk-subtle"
+                    title="Mode Gelap / Terang">
+                    <span data-dark-mode-icon>🌙</span>
+                </button>
+                <a href="./index.html"
+                    class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#0095FF] to-[#0077E6] hover:from-[#0082E6] hover:to-[#0066CC] text-white text-xs font-extrabold shadow-blueGlow transition">
+                    Masuk Portal →
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- HERO BANNER -->
+    <section class="relative overflow-hidden bg-gradient-to-br from-[#0F172A] via-[#132952] to-[#1E3A8A] text-white">
+        <div class="absolute inset-0 opacity-20 pointer-events-none"
+            style="background-image: radial-gradient(circle at 18% 20%, #38BDF8 0%, transparent 42%), radial-gradient(circle at 82% 80%, #F7C200 0%, transparent 42%);">
+        </div>
+        <div class="relative max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-6">
+                <div class="max-w-2xl space-y-3">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-[#F7C200] text-[11px] font-extrabold uppercase tracking-wider">
+                        🎬 Showcase Karya Final • Akses Publik Tanpa Login
+                    </span>
+                    <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+                        Karya Animasi &amp; Portofolio Siswa <span class="text-[#38BDF8]">SMKN 4 Malang</span>
+                    </h1>
+                    <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                        Kumpulan karya pilihan dari 5 sub-konsentrasi Jurusan Animasi (2D Animator, 2D Motion Graphic, 3D Animator, 3D Modeller, dan 3D Motion Graphic) yang dikurasi langsung melalui sistem monitoring <strong>AniTrack</strong>.
+                    </p>
+                </div>
+                <div id="galleryStatsWrap" class="grid grid-cols-3 gap-2.5 sm:gap-3 shrink-0">
+                    <div class="px-4 py-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs text-center min-w-[84px]">
+                        <div id="statTotal" class="text-xl sm:text-2xl font-extrabold text-white">—</div>
+                        <div class="text-[10.5px] font-semibold text-slate-300">Total Karya</div>
+                    </div>
+                    <div class="px-4 py-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs text-center min-w-[84px]">
+                        <div id="stat2D" class="text-xl sm:text-2xl font-extrabold text-[#38BDF8]">—</div>
+                        <div class="text-[10.5px] font-semibold text-slate-300">Karya 2D</div>
+                    </div>
+                    <div class="px-4 py-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-xs text-center min-w-[84px]">
+                        <div id="stat3D" class="text-xl sm:text-2xl font-extrabold text-[#F7C200]">—</div>
+                        <div class="text-[10.5px] font-semibold text-slate-300">Karya 3D</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- FILTER & SEARCH BAR -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+        <div class="bg-white border border-[#E2E8F0] rounded-2xl shadow-card p-4 space-y-3.5 gk-surface">
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <div class="relative flex-1">
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+                    </svg>
+                    <input id="gallerySearch" type="text" oninput="onGallerySearch(this.value)"
+                        placeholder="Cari judul karya, nama siswa, kelas, atau software..."
+                        class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F7F9FC] border border-[#E2E8F0] text-sm text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF] transition gk-subtle" />
+                </div>
+                <div class="flex items-center justify-between sm:justify-end gap-2 text-xs text-slate-500 gk-muted">
+                    <span id="galleryCountLabel" class="font-bold">Memuat galeri...</span>
+                    <button type="button" onclick="loadPublicGallery()"
+                        class="px-3 py-2 rounded-xl bg-[#F3F6FB] hover:bg-[#EAF4FF] border border-[#E2E8F0] text-slate-600 hover:text-[#0082E6] font-bold transition cursor-pointer gk-subtle">
+                        ↻ Muat Ulang
+                    </button>
+                </div>
+            </div>
+            <div id="galleryFilterPills" class="flex flex-wrap items-center gap-1.5 text-xs"></div>
+        </div>
+
+        <!-- GALLERY GRID -->
+        <div id="galleryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div class="col-span-full bg-white border border-[#E2E8F0] rounded-2xl p-12 text-center text-sm text-slate-400 gk-surface">
+                Memuat karya animasi siswa SMKN 4 Malang...
+            </div>
+        </div>
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="border-t border-[#E2E8F0] bg-white mt-10 gk-surface">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 gk-muted">
+            <div class="flex items-center gap-2">
+                <img src="./logo-smkn4.webp" alt="SMKN 4 Malang" class="w-5 h-5 object-contain" />
+                <span><strong>Jurusan Animasi SMKN 4 Malang</strong> • AniTrack Showcase</span>
+            </div>
+            <div class="flex items-center gap-4">
+                <a href="./panduan.html" class="hover:text-[#0082E6] font-semibold">📘 Panduan</a>
+                <a href="./index.html" class="hover:text-[#0082E6] font-semibold">🔐 Login Siswa / Guru</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- LIGHTBOX MODAL DETAIL KARYA -->
+    <div id="karyaLightbox" role="dialog" aria-modal="true"
+        class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+        onclick="if (event.target === this) closeKaryaLightbox()">
+        <div class="relative max-w-4xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl border border-[#E2E8F0] flex flex-col max-h-[92vh] gk-surface">
+            <div class="px-5 py-3.5 border-b border-[#EDF1F7] bg-[#0F172A] text-white flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <div id="lbSubconc" class="text-[10px] font-extrabold uppercase tracking-wider text-[#F7C200]">ANIMASI</div>
+                    <div id="lbTitle" class="text-sm sm:text-base font-extrabold truncate">Judul Karya</div>
+                </div>
+                <button type="button" onclick="closeKaryaLightbox()" aria-label="Tutup"
+                    class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm flex items-center justify-center shrink-0 cursor-pointer">✕</button>
+            </div>
+            <div id="lbBody" class="overflow-y-auto flex-1"></div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            'use strict';
+            const SHOWCASE_KEY = 'showcase_gallery_v1';
+            const esc = (v) => AniTrack.esc(v);
+            let allItems = [];
+            let activeFilter = '';
+            let searchQuery = '';
+            let fetchErrorMsg = '';
+
+            const FILTERS = [
+                { v: '', l: 'Semua Karya' },
+                { v: '2D', l: 'Grup 2D' },
+                { v: '3D', l: 'Grup 3D' },
+                ...(AniTrack.SUBCONCS || []).map((sc) => ({ v: sc, l: sc }))
+            ];
+
+            function renderFilterPills() {
+                const wrap = document.getElementById('galleryFilterPills');
+                if (!wrap) return;
+                wrap.innerHTML = FILTERS.map((f) => {
+                    const active = activeFilter === f.v;
+                    return `<button type="button" onclick="setGalleryFilter('${esc(f.v)}')"
+                        class="px-3 py-1.5 rounded-xl font-bold border transition cursor-pointer ${active ? 'bg-[#0095FF] text-white border-[#0095FF] shadow-xs' : 'bg-[#F7F9FC] text-slate-600 border-[#E2E8F0] hover:border-[#0095FF] hover:text-[#0082E6] gk-subtle'}">${esc(f.l)}</button>`;
+                }).join('');
+            }
+
+            function updateStats() {
+                const total = allItems.length;
+                const count2D = allItems.filter((it) => String(it.sub_concentration || '').startsWith('2D')).length;
+                const count3D = allItems.filter((it) => String(it.sub_concentration || '').startsWith('3D')).length;
+                const elT = document.getElementById('statTotal');
+                const el2 = document.getElementById('stat2D');
+                const el3 = document.getElementById('stat3D');
+                if (elT) elT.textContent = String(total);
+                if (el2) el2.textContent = String(count2D);
+                if (el3) el3.textContent = String(count3D);
+            }
+
+            function getFilteredItems() {
+                const q = searchQuery.trim().toLowerCase();
+                return allItems.filter((it) => {
+                    if (activeFilter === '2D' && !String(it.sub_concentration || '').startsWith('2D')) return false;
+                    if (activeFilter === '3D' && !String(it.sub_concentration || '').startsWith('3D')) return false;
+                    if (activeFilter && activeFilter !== '2D' && activeFilter !== '3D' && it.sub_concentration !== activeFilter) return false;
+                    if (q) {
+                        const hay = `${it.title || ''} ${it.student_name || ''} ${it.class_name || ''} ${it.sub_concentration || ''} ${it.description || ''}`.toLowerCase();
+                        if (!hay.includes(q)) return false;
+                    }
+                    return true;
+                });
+            }
+
+            function renderGrid() {
+                const grid = document.getElementById('galleryGrid');
+                const countEl = document.getElementById('galleryCountLabel');
+                if (!grid) return;
+
+                const list = getFilteredItems();
+                if (countEl) {
+                    countEl.textContent = allItems.length
+                        ? `Menampilkan ${list.length} dari ${allItems.length} karya`
+                        : '0 karya dipublikasikan';
+                }
+
+                if (fetchErrorMsg) {
+                    grid.innerHTML = `
+                        <div class="col-span-full bg-white border border-[#FECDD6] rounded-2xl p-8 text-center space-y-2 gk-surface">
+                            <div class="text-2xl">⚠️</div>
+                            <div class="text-sm font-extrabold text-[#BE123C]">Gagal memuat galeri karya</div>
+                            <p class="text-xs text-slate-500 max-w-md mx-auto">${esc(fetchErrorMsg)}</p>
+                            <button type="button" onclick="loadPublicGallery()" class="mt-2 px-4 py-2 rounded-xl bg-[#0095FF] text-white text-xs font-bold cursor-pointer">Coba Lagi</button>
+                        </div>`;
+                    return;
+                }
+
+                if (!allItems.length) {
+                    grid.innerHTML = `
+                        <div class="col-span-full bg-white border border-[#E2E8F0] rounded-2xl p-10 text-center space-y-3 gk-surface">
+                            <div class="text-4xl">🎬</div>
+                            <div class="text-base font-extrabold text-[#1E293B] gk-text">Belum Ada Karya yang Dipublikasikan</div>
+                            <p class="text-xs text-slate-500 gk-muted max-w-md mx-auto leading-relaxed">
+                                Karya final siswa yang ditambahkan melalui menu <strong>🎬 Showcase Karya</strong> di Portal AniTrack akan otomatis tampil di halaman publik ini.
+                            </p>
+                            <div class="pt-1">
+                                <a href="./index.html" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#EAF4FF] hover:bg-[#0095FF] text-[#0082E6] hover:text-white text-xs font-extrabold transition">
+                                    Masuk Portal AniTrack →
+                                </a>
+                            </div>
+                        </div>`;
+                    return;
+                }
+
+                if (!list.length) {
+                    grid.innerHTML = `
+                        <div class="col-span-full bg-white border border-[#E2E8F0] rounded-2xl p-10 text-center space-y-2 gk-surface">
+                            <div class="text-3xl">🔍</div>
+                            <div class="text-sm font-extrabold text-[#1E293B] gk-text">Tidak ada karya cocok dengan filter/pencarian</div>
+                            <button type="button" onclick="resetGalleryFilters()" class="mt-1 px-3.5 py-1.5 rounded-xl bg-[#EAF4FF] text-[#0082E6] text-xs font-bold cursor-pointer">Reset Filter</button>
+                        </div>`;
+                    return;
+                }
+
+                grid.innerHTML = list.map((it) => {
+                    const ytThumb = AniTrack.getYoutubeThumbUrl ? AniTrack.getYoutubeThumbUrl(it.work_url) : '';
+                    const thumb = it.cover_image || ytThumb || '';
+                    const isVideo = Boolean(AniTrack.toEmbedVideoUrl && AniTrack.toEmbedVideoUrl(it.work_url));
+                    const dateStr = it.created_at && AniTrack.formatDateOnly ? AniTrack.formatDateOnly(it.created_at) : '';
+                    return `
+                        <article onclick="openKaryaLightbox('${esc(it.id)}')"
+                            class="group bg-white border border-[#E2E8F0] hover:border-[#0095FF]/60 rounded-2xl overflow-hidden shadow-card hover:shadow-xl transition duration-200 flex flex-col cursor-pointer gk-surface">
+                            <div class="relative aspect-video bg-slate-900 overflow-hidden">
+                                ${thumb
+                                    ? `<img src="${esc(thumb)}" alt="${esc(it.title)}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />`
+                                    : `<div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#0082E6] to-[#4F46E5] text-white text-4xl">🎬</div>`}
+                                <div class="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent opacity-80"></div>
+                                <span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-lg bg-slate-950/75 backdrop-blur-xs text-white text-[10.5px] font-extrabold border border-white/10">
+                                    ${esc(it.sub_concentration || 'Animasi')}
+                                </span>
+                                ${isVideo ? `<span class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                    <span class="w-12 h-12 rounded-full bg-white/90 group-hover:bg-[#0095FF] text-[#0F172A] group-hover:text-white flex items-center justify-center shadow-lg transition text-base pl-0.5">▶</span>
+                                </span>` : ''}
+                                ${dateStr ? `<span class="absolute bottom-2 right-2.5 text-[10px] font-semibold text-white/85">${esc(dateStr)}</span>` : ''}
+                            </div>
+                            <div class="p-4 flex-1 flex flex-col justify-between space-y-3">
+                                <div class="space-y-1.5">
+                                    <h2 class="text-sm sm:text-[15px] font-extrabold text-[#0F172A] group-hover:text-[#0082E6] transition leading-snug gk-text">${esc(it.title)}</h2>
+                                    <div class="text-xs font-bold text-[#0082E6]">
+                                        ${esc(it.student_name || 'Siswa Animasi')}
+                                        ${it.class_name ? `<span class="text-slate-400 font-semibold">• ${esc(it.class_name)}</span>` : ''}
+                                    </div>
+                                    ${it.description ? `<p class="text-xs text-slate-500 gk-muted line-clamp-2 leading-relaxed">${esc(it.description)}</p>` : ''}
+                                </div>
+                                <div class="pt-2.5 border-t border-[#F1F5F9] flex items-center justify-between gap-2 text-xs">
+                                    <span class="font-extrabold text-[#0082E6] group-hover:underline">${isVideo ? '▶ Tonton Karya' : '👁️ Lihat Detail'}</span>
+                                    ${it.work_url ? `<span class="text-[11px] font-semibold text-slate-400">↗ Tautan tersedia</span>` : ''}
+                                </div>
+                            </div>
+                        </article>`;
+                }).join('');
+            }
+
+            window.setGalleryFilter = function (v) {
+                activeFilter = v || '';
+                renderFilterPills();
+                renderGrid();
+            };
+
+            window.onGallerySearch = function (val) {
+                searchQuery = String(val || '');
+                renderGrid();
+            };
+
+            window.resetGalleryFilters = function () {
+                activeFilter = '';
+                searchQuery = '';
+                const inp = document.getElementById('gallerySearch');
+                if (inp) inp.value = '';
+                renderFilterPills();
+                renderGrid();
+            };
+
+            window.shareGalleryUrl = function (itemId) {
+                const base = window.location.origin + window.location.pathname;
+                const url = itemId ? `${base}?karya=${encodeURIComponent(itemId)}` : base;
+                AniTrack.copyTextToClipboard(url, itemId ? 'Link karya berhasil disalin ✓' : 'Link Galeri Karya Publik disalin ✓');
+            };
+
+            window.openKaryaLightbox = function (id) {
+                const it = allItems.find((x) => x.id === id);
+                if (!it) return;
+                const modal = document.getElementById('karyaLightbox');
+                const subEl = document.getElementById('lbSubconc');
+                const titleEl = document.getElementById('lbTitle');
+                const bodyEl = document.getElementById('lbBody');
+                if (!modal || !bodyEl) return;
+
+                if (subEl) subEl.textContent = `${it.sub_concentration || 'Animasi'}${it.class_name ? ` • ${it.class_name}` : ''}`;
+                if (titleEl) titleEl.textContent = it.title || 'Karya Siswa';
+
+                const embedUrl = AniTrack.toEmbedVideoUrl ? AniTrack.toEmbedVideoUrl(it.work_url) : '';
+                const thumb = it.cover_image || (AniTrack.getYoutubeThumbUrl ? AniTrack.getYoutubeThumbUrl(it.work_url) : '') || '';
+                const mediaHtml = embedUrl
+                    ? `<div class="aspect-video w-full bg-black"><iframe src="${esc(embedUrl)}" class="w-full h-full border-0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`
+                    : (thumb
+                        ? `<div class="bg-slate-950 flex items-center justify-center max-h-[55vh] overflow-hidden"><img src="${esc(thumb)}" alt="${esc(it.title)}" class="max-h-[55vh] w-auto object-contain" /></div>`
+                        : `<div class="aspect-video w-full flex items-center justify-center bg-gradient-to-br from-[#0082E6] to-[#4F46E5] text-white text-5xl">🎬</div>`);
+
+                bodyEl.innerHTML = `
+                    ${mediaHtml}
+                    <div class="p-5 space-y-4">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <div class="text-base sm:text-lg font-extrabold text-[#0F172A] gk-text">${esc(it.title)}</div>
+                                <div class="text-xs sm:text-sm font-bold text-[#0082E6] mt-0.5">
+                                    Karya: ${esc(it.student_name || '-')} ${it.class_name ? `(${esc(it.class_name)})` : ''}
+                                </div>
+                                ${it.created_at && AniTrack.formatDateOnly ? `<div class="text-[11px] text-slate-400 mt-0.5">Dipublikasikan: ${esc(AniTrack.formatDateOnly(it.created_at))}</div>` : ''}
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button type="button" onclick="shareGalleryUrl('${esc(it.id)}')"
+                                    class="px-3 py-2 rounded-xl bg-[#F3F6FB] hover:bg-[#EAF4FF] border border-[#E2E8F0] text-slate-700 hover:text-[#0082E6] text-xs font-bold transition cursor-pointer gk-subtle">
+                                    🔗 Salin Link Karya
+                                </button>
+                                ${it.work_url ? `<a href="${esc(it.work_url)}" target="_blank" rel="noopener noreferrer"
+                                    class="px-4 py-2 rounded-xl bg-[#0095FF] hover:bg-[#0082E6] text-white text-xs font-extrabold shadow-blueGlow transition">
+                                    ▶ Buka Karya ↗
+                                </a>` : ''}
+                            </div>
+                        </div>
+                        ${it.description ? `<p class="text-xs sm:text-sm text-slate-600 gk-muted leading-relaxed whitespace-pre-line">${esc(it.description)}</p>` : ''}
+                    </div>`;
+
+                modal.classList.remove('hidden');
+            };
+
+            window.closeKaryaLightbox = function () {
+                const modal = document.getElementById('karyaLightbox');
+                const bodyEl = document.getElementById('lbBody');
+                if (modal) modal.classList.add('hidden');
+                if (bodyEl) bodyEl.innerHTML = ''; // hentikan pemutaran iframe video saat ditutup
+            };
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') closeKaryaLightbox();
+            });
+
+            window.loadPublicGallery = async function () {
+                fetchErrorMsg = '';
+                const grid = document.getElementById('galleryGrid');
+                if (grid) {
+                    grid.innerHTML = `<div class="col-span-full bg-white border border-[#E2E8F0] rounded-2xl p-12 text-center text-sm text-slate-400 gk-surface">Memuat karya animasi siswa SMKN 4 Malang...</div>`;
+                }
+                try {
+                    if (!AniTrack.supabase) throw new Error('Koneksi database belum siap.');
+                    const { data, error } = await AniTrack.supabase
+                        .from('app_settings')
+                        .select('value')
+                        .eq('key', SHOWCASE_KEY)
+                        .maybeSingle();
+                    if (error) throw error;
+                    let parsed = [];
+                    if (data && data.value) {
+                        const json = JSON.parse(data.value);
+                        if (Array.isArray(json)) parsed = json;
+                    }
+                    allItems = parsed;
+                } catch (err) {
+                    fetchErrorMsg = err?.message || 'Periksa koneksi internet lalu muat ulang halaman.';
+                    allItems = [];
+                }
+                updateStats();
+                renderFilterPills();
+                renderGrid();
+
+                // Buka otomatis jika ada parameter ?karya=<id>
+                try {
+                    const params = new URLSearchParams(window.location.search);
+                    const targetId = params.get('karya');
+                    if (targetId && allItems.some((x) => x.id === targetId)) {
+                        openKaryaLightbox(targetId);
+                    }
+                } catch { /* ignore */ }
+            };
+
+            if (AniTrack.initDarkMode) AniTrack.initDarkMode();
+            renderFilterPills();
+            loadPublicGallery();
+        })();
+    </script>
+</body>
+
+</html>

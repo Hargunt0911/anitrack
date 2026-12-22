@@ -135,11 +135,16 @@
                             <span data-pwa-install-label>Pasang Aplikasi di HP (Android / iPhone)</span>
                         </button>
                     </div>
-                    <div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <a href="./karya.html"
+                            class="w-full py-2 px-3 rounded-xl bg-[#FFFBEB] hover:bg-[#FEF3C7] border border-[#FDE68A] text-[#B45309] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition">
+                            <span>🎬</span>
+                            <span>Galeri Karya</span>
+                        </a>
                         <a href="./panduan.html"
-                            class="w-full py-2 px-3.5 rounded-xl bg-[#FAFBFD] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-slate-600 hover:text-[#1E293B] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition">
+                            class="w-full py-2 px-3 rounded-xl bg-[#FAFBFD] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-slate-600 hover:text-[#1E293B] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition">
                             <span>📘</span>
-                            <span>Buku Panduan Resmi AniTrack</span>
+                            <span>Buku Panduan</span>
                         </a>
                     </div>
                     <div class="space-y-1">
@@ -264,7 +269,7 @@
         </div>
     </div>
 
-    <script src="./anitrack-core.js?v=20261207a"></script>
+    <script src="./anitrack-core.js?v=20261222i"></script>
     <script>
         (function () {
             const { supabase, getUser, setUser, setSessionToken, redirectToRole, loadAdminRoleIds } = window.AniTrack;

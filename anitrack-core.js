@@ -3935,7 +3935,11 @@
                             <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#F7C200]">🎬 Showcase Karya Final SMKN 4 Malang</div>
                             <div class="text-base font-extrabold">Galeri Portofolio &amp; Film Animasi Siswa</div>
                         </div>
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <a href="./karya.html" target="_blank" rel="noopener noreferrer"
+                                class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition">🌐 Galeri Publik ↗</a>
+                            <button type="button" onclick="AniTrack.copyTextToClipboard(window.location.origin + window.location.pathname.replace(/[^/]*$/, '') + 'karya.html', 'Link Galeri Karya Publik disalin ✓')"
+                                class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer transition" title="Salin link publik untuk industri / orang tua">🔗 Salin Link</button>
                             <button type="button" onclick="document.getElementById('showcaseAddForm').classList.toggle('hidden')"
                                 class="px-3.5 py-1.5 rounded-xl bg-[#F7C200] hover:bg-[#E6AE00] text-[#1E293B] text-xs font-extrabold cursor-pointer">+ Tambah Karya</button>
                             <button type="button" onclick="document.getElementById('anitrackShowcaseModal').classList.add('hidden')"
@@ -5151,6 +5155,426 @@
             global.XLSX.utils.book_append_sheet(wb, ws, 'Schedule Timeline');
             global.XLSX.writeFile(wb, fileName);
             showToast('📊 Schedule Timeline berhasil diekspor ke Excel (.xlsx) ✓');
+            return;
+        }
+        showToast('Library Excel belum termuat. Periksa koneksi internet lalu coba lagi.');
+    }
+
+    // Export Rekap Schedule Timeline Kelas (.xlsx) TERFORMAT CANTIK dengan ExcelJS (Matriks Siswa x Tugas + Ringkasan Per Tugas)
+    async function exportClassTimelineRecapXlsx(students = [], allTasks = [], opts = {}) {
+        const stuList = [...(students || [])].sort((a, b) => {
+            const ca = String(a?.class_name || '').localeCompare(String(b?.class_name || ''));
+            return ca !== 0 ? ca : String(a?.full_name || '').localeCompare(String(b?.full_name || ''));
+        });
+        if (!stuList.length) {
+            showToast('Tidak ada siswa untuk diekspor.');
+            return;
+        }
+        const subMap = (opts && opts.subMap && typeof opts.subMap === 'object') ? opts.subMap : {};
+        const scheduleMap = (opts && opts.scheduleMap && typeof opts.scheduleMap === 'object') ? opts.scheduleMap : {};
+        const scopeLabel = String(opts?.scopeLabel || 'Semua Kelas').trim();
+        const todayYmd = getJakartaYmd(new Date());
+
+        const isTaskForStudent = (t, stu) => {
+            const ts = String(t?.sub_concentration || '').trim().toLowerCase();
+            const ss = String(stu?.sub_concentration || '').trim().toLowerCase();
+            return !ts || ts === 'semua' || ts === 'umum' || (ss && ts === ss);
+        };
+
+        const sortedAll = [...(allTasks || [])].sort((a, b) => {
+            const da = a.due_date ? String(a.due_date).slice(0, 10) : '9999-99-99';
+            const db = b.due_date ? String(b.due_date).slice(0, 10) : '9999-99-99';
+            return da !== db ? da.localeCompare(db) : (STAGE_ORDER[a.pipeline_stage] ?? 9) - (STAGE_ORDER[b.pipeline_stage] ?? 9);
+        });
+        const relevantTasks = sortedAll.filter((t) => stuList.some((s) => isTaskForStudent(t, s)));
+        const tasks = relevantTasks.length ? relevantTasks : sortedAll;
+        if (!tasks.length) {
+            showToast('Belum ada tugas project untuk direkap.');
+            return;
+        }
+
+        const evalCell = (stu, t) => {
+            if (!isTaskForStudent(t, stu)) return { key: 'na', text: '—' };
+            const sub = subMap[`${t.id}__${stu.id}`] || null;
+            const st = sub?.status || 'belum_mulai';
+            const dueYmd = t.due_date ? String(t.due_date).slice(0, 10) : '';
+            if (st === 'selesai') return { key: 'acc', text: '✓ ACC' };
+            if (st === 'menunggu_review') return { key: 'lapor', text: '✓ Lapor' };
+            if (st === 'revisi') return { key: 'revisi', text: 'Revisi' };
+            if (dueYmd && dueYmd < todayYmd) return { key: 'late', text: 'TELAT' };
+            return { key: 'pending', text: '-' };
+        };
+
+        const matrixRows = stuList.map((stu) => {
+            let applicable = 0;
+            let reported = 0;
+            let acc = 0;
+            let revisi = 0;
+            let late = 0;
+            const cells = tasks.map((t) => {
+                const c = evalCell(stu, t);
+                if (c.key !== 'na') {
+                    applicable++;
+                    if (c.key === 'acc') { reported++; acc++; }
+                    else if (c.key === 'lapor') { reported++; }
+                    else if (c.key === 'revisi') { revisi++; }
+                    else if (c.key === 'late') { late++; }
+                }
+                return c;
+            });
+            const pct = applicable > 0 ? Math.round((reported / applicable) * 100) : 0;
+            return { student: stu, cells, applicable, reported, acc, revisi, late, pct };
+        });
+
+        const taskSummaries = tasks.map((t, ti) => {
+            let mandatory = 0;
+            let reported = 0;
+            let acc = 0;
+            let revisi = 0;
+            let late = 0;
+            matrixRows.forEach((mr) => {
+                const c = mr.cells[ti];
+                if (c.key === 'na') return;
+                mandatory++;
+                if (c.key === 'acc') { reported++; acc++; }
+                else if (c.key === 'lapor') { reported++; }
+                else if (c.key === 'revisi') { revisi++; }
+                else if (c.key === 'late') { late++; }
+            });
+            const pct = mandatory > 0 ? Math.round((reported / mandatory) * 100) : 0;
+            return { task: t, mandatory, reported, acc, revisi, late, pct };
+        });
+
+        const avgPct = matrixRows.length ? Math.round(matrixRows.reduce((s, r) => s + r.pct, 0) / matrixRows.length) : 0;
+        const totalLateAll = matrixRows.reduce((s, r) => s + r.late, 0);
+        const totalRevAll = matrixRows.reduce((s, r) => s + r.revisi, 0);
+        const safeScope = scopeLabel.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Kelas';
+        const stamp = todayYmd || 'export';
+        const fileName = `Rekap-Timeline_${safeScope}_${stamp}.xlsx`;
+
+        if (global.ExcelJS && global.ExcelJS.Workbook) {
+            try {
+                const wb = new global.ExcelJS.Workbook();
+                wb.creator = 'AniTrack SMKN 4 Malang';
+                wb.created = new Date();
+
+                const thinBorder = {
+                    top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                    bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                    right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+                };
+
+                // ===== SHEET 1: MATRIKS REKAP KELAS =====
+                const ws = wb.addWorksheet('Matriks Rekap Kelas', {
+                    views: [{ state: 'frozen', xSplit: 4, ySplit: 6 }],
+                    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 }
+                });
+                const leftCols = 4; // No, Nama Siswa, Kelas, Sub-Konsentrasi
+                const rightCols = 4; // Lapor Selesai, % Lapor, ACC Guru, Telat
+                const totalCols = leftCols + tasks.length + rightCols;
+
+                // Row 1: KOP Banner
+                ws.mergeCells(1, 1, 1, totalCols);
+                const r1 = ws.getCell(1, 1);
+                r1.value = 'REKAP SCHEDULE TIMELINE KELAS — SMKN 4 MALANG';
+                r1.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+                r1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+                r1.alignment = { vertical: 'middle', horizontal: 'center' };
+                ws.getRow(1).height = 30;
+
+                // Row 2: Subjudul
+                ws.mergeCells(2, 1, 2, totalCols);
+                const r2 = ws.getCell(2, 1);
+                r2.value = `AniTrack • Kompetensi Keahlian Animasi • Cakupan: ${scopeLabel} • Diekspor: ${formatDateTime(new Date().toISOString())}`;
+                r2.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FFE2E8F0' } };
+                r2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+                r2.alignment = { vertical: 'middle', horizontal: 'center' };
+                ws.getRow(2).height = 20;
+
+                // Row 3: Ringkasan Angka
+                ws.mergeCells(3, 1, 3, totalCols);
+                const r3 = ws.getCell(3, 1);
+                r3.value = `Jumlah Siswa: ${stuList.length}   •   Jumlah Tugas: ${tasks.length}   •   Rata-rata Lapor Selesai: ${avgPct}%   •   Total Revisi: ${totalRevAll}   •   Total Terlambat: ${totalLateAll}`;
+                r3.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF0F172A' } };
+                r3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+                r3.alignment = { vertical: 'middle', horizontal: 'left' };
+                ws.getRow(3).height = 22;
+
+                // Row 4: Legenda Kode Warna
+                ws.mergeCells(4, 1, 4, totalCols);
+                const r4 = ws.getCell(4, 1);
+                r4.value = 'Legenda:  [ ✓ ACC ] Hijau = ACC Guru  |  [ ✓ Lapor ] Toska = Sudah Lapor (Menunggu Review)  |  [ Revisi ] Kuning = Revisi  |  [ TELAT ] Merah = Lewat Deadline  |  [ - ] Belum Lapor  |  [ — ] Bukan Sub-Konsentrasi';
+                r4.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF475569' } };
+                r4.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+                r4.alignment = { vertical: 'middle', horizontal: 'left' };
+                ws.getRow(4).height = 19;
+                ws.getRow(5).height = 8;
+
+                // Row 6: Header Matriks
+                const hr = ws.getRow(6);
+                hr.height = 36;
+                ['No', 'Nama Siswa', 'Kelas', 'Sub-Konsentrasi'].forEach((h, i) => {
+                    const c = hr.getCell(i + 1);
+                    c.value = h;
+                    c.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+                    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0082E6' } };
+                    c.alignment = { vertical: 'middle', horizontal: i === 1 ? 'left' : 'center', wrapText: true };
+                    c.border = thinBorder;
+                });
+                tasks.forEach((t, ti) => {
+                    const c = hr.getCell(leftCols + 1 + ti);
+                    const dl = t.due_date ? formatShortDayMonth(String(t.due_date).slice(0, 10)) : 'No DL';
+                    const shortTitle = String(t.title || '-').length > 26 ? `${String(t.title).slice(0, 24)}…` : String(t.title || '-');
+                    const hdrBg = t.pipeline_stage === 'Pre-Production' ? 'FFD97706' : (t.pipeline_stage === 'Post-Production' ? 'FF7C3AED' : 'FF0369A1');
+                    c.value = `${shortTitle}\n(${dl})`;
+                    c.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FFFFFFFF' } };
+                    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hdrBg } };
+                    c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+                    c.border = thinBorder;
+                });
+                ['Lapor Selesai', '% Lapor', 'ACC Guru', 'Telat'].forEach((h, i) => {
+                    const c = hr.getCell(leftCols + tasks.length + 1 + i);
+                    c.value = h;
+                    c.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+                    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+                    c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+                    c.border = thinBorder;
+                });
+
+                const cellStyleByKey = {
+                    acc: { bg: 'FFDCFCE7', fg: 'FF15803D', bold: true },
+                    lapor: { bg: 'FFCCFBF1', fg: 'FF0F766E', bold: true },
+                    revisi: { bg: 'FFFEF3C7', fg: 'FFB45309', bold: true },
+                    late: { bg: 'FFFFE4E6', fg: 'FFBE123C', bold: true },
+                    na: { bg: 'FFF1F5F9', fg: 'FF94A3B8', bold: false },
+                    pending: { bg: '', fg: 'FF64748B', bold: false }
+                };
+
+                matrixRows.forEach((mr, idx) => {
+                    const row = ws.getRow(7 + idx);
+                    row.height = 22;
+                    const zebra = idx % 2 === 1 ? 'FFFAFBFD' : 'FFFFFFFF';
+                    const idVals = [idx + 1, mr.student.full_name || '-', mr.student.class_name || '-', mr.student.sub_concentration || 'Umum'];
+                    idVals.forEach((v, ci) => {
+                        const c = row.getCell(ci + 1);
+                        c.value = v;
+                        c.font = { name: 'Calibri', size: 10, bold: ci === 1, color: { argb: 'FF1E293B' } };
+                        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: zebra } };
+                        c.alignment = { vertical: 'middle', horizontal: ci === 1 ? 'left' : 'center' };
+                        c.border = thinBorder;
+                    });
+                    mr.cells.forEach((cellData, ti) => {
+                        const c = row.getCell(leftCols + 1 + ti);
+                        const st = cellStyleByKey[cellData.key] || cellStyleByKey.pending;
+                        c.value = cellData.text;
+                        c.font = { name: 'Calibri', size: 9.5, bold: st.bold, color: { argb: st.fg } };
+                        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: st.bg || zebra } };
+                        c.alignment = { vertical: 'middle', horizontal: 'center' };
+                        c.border = thinBorder;
+                    });
+
+                    const sumBase = leftCols + tasks.length;
+                    const cLapor = row.getCell(sumBase + 1);
+                    cLapor.value = `${mr.reported}/${mr.applicable}`;
+                    cLapor.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+                    cLapor.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: zebra } };
+                    cLapor.alignment = { vertical: 'middle', horizontal: 'center' };
+                    cLapor.border = thinBorder;
+
+                    const cPct = row.getCell(sumBase + 2);
+                    cPct.value = `${mr.pct}%`;
+                    cPct.font = { name: 'Calibri', size: 10, bold: true, color: { argb: mr.pct === 100 && mr.applicable > 0 ? 'FF15803D' : (mr.late > 0 ? 'FFBE123C' : 'FF0369A1') } };
+                    cPct.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: mr.pct === 100 && mr.applicable > 0 ? 'FFDCFCE7' : (mr.late > 0 ? 'FFFFE4E6' : zebra) } };
+                    cPct.alignment = { vertical: 'middle', horizontal: 'center' };
+                    cPct.border = thinBorder;
+
+                    const cAcc = row.getCell(sumBase + 3);
+                    cAcc.value = `${mr.acc}/${mr.applicable}`;
+                    cAcc.font = { name: 'Calibri', size: 10, bold: mr.acc > 0, color: { argb: 'FF15803D' } };
+                    cAcc.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: zebra } };
+                    cAcc.alignment = { vertical: 'middle', horizontal: 'center' };
+                    cAcc.border = thinBorder;
+
+                    const cLate = row.getCell(sumBase + 4);
+                    cLate.value = mr.late;
+                    cLate.font = { name: 'Calibri', size: 10, bold: mr.late > 0, color: { argb: mr.late > 0 ? 'FFBE123C' : 'FF64748B' } };
+                    cLate.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: mr.late > 0 ? 'FFFFE4E6' : zebra } };
+                    cLate.alignment = { vertical: 'middle', horizontal: 'center' };
+                    cLate.border = thinBorder;
+                });
+
+                // Baris Total / Persentase Per Tugas di bagian bawah matriks
+                const footIdx = 7 + matrixRows.length;
+                const fRow = ws.getRow(footIdx);
+                fRow.height = 24;
+                ws.mergeCells(footIdx, 1, footIdx, 4);
+                const fLbl = ws.getCell(footIdx, 1);
+                fLbl.value = `TOTAL / RATA-RATA (${stuList.length} Siswa)`;
+                fLbl.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+                fLbl.alignment = { vertical: 'middle', horizontal: 'right' };
+                for (let cc = 1; cc <= 4; cc++) {
+                    ws.getCell(footIdx, cc).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+                    ws.getCell(footIdx, cc).border = thinBorder;
+                }
+                taskSummaries.forEach((ts, ti) => {
+                    const c = fRow.getCell(leftCols + 1 + ti);
+                    c.value = ts.mandatory > 0 ? `${ts.reported}/${ts.mandatory} (${ts.pct}%)` : '—';
+                    c.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF0F172A' } };
+                    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+                    c.alignment = { vertical: 'middle', horizontal: 'center' };
+                    c.border = thinBorder;
+                });
+                const sumBase = leftCols + tasks.length;
+                const totalApp = matrixRows.reduce((s, r) => s + r.applicable, 0);
+                const totalRep = matrixRows.reduce((s, r) => s + r.reported, 0);
+                const totalAcc = matrixRows.reduce((s, r) => s + r.acc, 0);
+                [`${totalRep}/${totalApp}`, `${avgPct}%`, `${totalAcc}/${totalApp}`, totalLateAll].forEach((val, i) => {
+                    const c = fRow.getCell(sumBase + 1 + i);
+                    c.value = val;
+                    c.font = { name: 'Calibri', size: 10, bold: true, color: { argb: i === 3 && totalLateAll > 0 ? 'FFBE123C' : 'FF0F172A' } };
+                    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+                    c.alignment = { vertical: 'middle', horizontal: 'center' };
+                    c.border = thinBorder;
+                });
+
+                // Lebar kolom Sheet 1
+                ws.getColumn(1).width = 5;
+                ws.getColumn(2).width = 28;
+                ws.getColumn(3).width = 13;
+                ws.getColumn(4).width = 20;
+                tasks.forEach((_, ti) => { ws.getColumn(leftCols + 1 + ti).width = 15; });
+                [13, 10, 12, 9].forEach((w, i) => { ws.getColumn(sumBase + 1 + i).width = w; });
+
+                // ===== SHEET 2: RINGKASAN PER TUGAS =====
+                const ws2 = wb.addWorksheet('Ringkasan Per Tugas', {
+                    views: [{ state: 'frozen', ySplit: 2 }],
+                    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 }
+                });
+                ws2.mergeCells('A1:L1');
+                const t2 = ws2.getCell('A1');
+                t2.value = `RINGKASAN PROGRES PER TUGAS PROJECT — ${scopeLabel} (SMKN 4 MALANG)`;
+                t2.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
+                t2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+                t2.alignment = { vertical: 'middle', horizontal: 'center' };
+                ws2.getRow(1).height = 26;
+
+                const h2 = ['No', 'Tahap', 'Tugas Project', 'Sub-Konsentrasi', 'Tanggal Mulai', 'Deadline', 'Wajib (Siswa)', 'Lapor Selesai', '% Lapor', 'ACC Guru', 'Revisi', 'Telat'];
+                const hr2 = ws2.getRow(2);
+                hr2.height = 24;
+                h2.forEach((h, i) => {
+                    const c = hr2.getCell(i + 1);
+                    c.value = h;
+                    c.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+                    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0082E6' } };
+                    c.alignment = { vertical: 'middle', horizontal: i === 2 ? 'left' : 'center', wrapText: true };
+                    c.border = thinBorder;
+                });
+
+                taskSummaries.forEach((ts, idx) => {
+                    const row = ws2.getRow(3 + idx);
+                    row.height = 23;
+                    const zebra = idx % 2 === 1 ? 'FFFAFBFD' : 'FFFFFFFF';
+                    const stM = TIMELINE_STAGE_META[ts.task.pipeline_stage] || TIMELINE_STAGE_META.Production;
+                    const startYmd = String(scheduleMap[ts.task.id] || '').trim().slice(0, 10);
+                    const dueYmd = ts.task.due_date ? String(ts.task.due_date).slice(0, 10) : '';
+                    const vals = [
+                        idx + 1,
+                        ts.task.pipeline_stage || '-',
+                        ts.task.title || '-',
+                        ts.task.sub_concentration || 'Semua',
+                        startYmd ? formatDateOnly(startYmd) : '-',
+                        dueYmd ? formatDateOnly(dueYmd) : '-',
+                        ts.mandatory,
+                        ts.reported,
+                        `${ts.pct}%`,
+                        ts.acc,
+                        ts.revisi,
+                        ts.late
+                    ];
+                    vals.forEach((v, ci) => {
+                        const c = row.getCell(ci + 1);
+                        c.value = v;
+                        c.font = { name: 'Calibri', size: 10, bold: ci === 2 || ci === 8, color: { argb: 'FF1E293B' } };
+                        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: zebra } };
+                        c.alignment = { vertical: 'middle', horizontal: ci === 2 ? 'left' : 'center', wrapText: ci === 2 };
+                        c.border = thinBorder;
+                    });
+                    const stageCell = row.getCell(2);
+                    stageCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: stM.xlBg } };
+                    stageCell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: stM.xlFg } };
+
+                    const pctCell = row.getCell(9);
+                    pctCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ts.pct === 100 && ts.mandatory > 0 ? 'FFDCFCE7' : (ts.late > 0 ? 'FFFFE4E6' : zebra) } };
+                    pctCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: ts.pct === 100 && ts.mandatory > 0 ? 'FF15803D' : (ts.late > 0 ? 'FFBE123C' : 'FF0369A1') } };
+
+                    if (ts.late > 0) {
+                        const lateCell = row.getCell(12);
+                        lateCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE4E6' } };
+                        lateCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFBE123C' } };
+                    }
+                });
+                [5, 16, 34, 18, 14, 14, 13, 13, 10, 11, 9, 9].forEach((w, i) => { ws2.getColumn(i + 1).width = w; });
+
+                const buf = await wb.xlsx.writeBuffer();
+                const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = fileName;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1500);
+                showToast(`📊 Rekap Timeline Kelas (${stuList.length} siswa) berhasil diekspor ke Excel (.xlsx) ✓`);
+                return;
+            } catch (err) {
+                console.warn('ExcelJS class recap fallback to XLSX:', err);
+            }
+        }
+
+        // Fallback tetap .xlsx (SheetJS) — bukan CSV!
+        if (global.XLSX) {
+            const wb = global.XLSX.utils.book_new();
+            const sheet1Rows = matrixRows.map((mr, idx) => {
+                const rec = {
+                    No: idx + 1,
+                    'Nama Siswa': mr.student.full_name || '-',
+                    Kelas: mr.student.class_name || '-',
+                    'Sub-Konsentrasi': mr.student.sub_concentration || 'Umum'
+                };
+                tasks.forEach((t, ti) => {
+                    const dl = t.due_date ? formatShortDayMonth(String(t.due_date).slice(0, 10)) : 'No DL';
+                    rec[`${t.title} (${dl})`] = mr.cells[ti].text;
+                });
+                rec['Lapor Selesai'] = `${mr.reported}/${mr.applicable}`;
+                rec['% Lapor'] = `${mr.pct}%`;
+                rec['ACC Guru'] = `${mr.acc}/${mr.applicable}`;
+                rec.Telat = mr.late;
+                return rec;
+            });
+            const sheet2Rows = taskSummaries.map((ts, idx) => ({
+                No: idx + 1,
+                Tahap: ts.task.pipeline_stage || '-',
+                'Tugas Project': ts.task.title || '-',
+                'Sub-Konsentrasi': ts.task.sub_concentration || 'Semua',
+                'Tanggal Mulai': String(scheduleMap[ts.task.id] || '-').slice(0, 10) || '-',
+                Deadline: ts.task.due_date ? String(ts.task.due_date).slice(0, 10) : '-',
+                'Wajib (Siswa)': ts.mandatory,
+                'Lapor Selesai': ts.reported,
+                '% Lapor': `${ts.pct}%`,
+                'ACC Guru': ts.acc,
+                Revisi: ts.revisi,
+                Telat: ts.late
+            }));
+            const ws1 = global.XLSX.utils.json_to_sheet(sheet1Rows);
+            ws1['!cols'] = [{ wch: 5 }, { wch: 28 }, { wch: 13 }, { wch: 20 }, ...tasks.map(() => ({ wch: 16 })), { wch: 13 }, { wch: 10 }, { wch: 12 }, { wch: 9 }];
+            const ws2 = global.XLSX.utils.json_to_sheet(sheet2Rows);
+            ws2['!cols'] = [{ wch: 5 }, { wch: 16 }, { wch: 34 }, { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 13 }, { wch: 13 }, { wch: 10 }, { wch: 11 }, { wch: 9 }, { wch: 9 }];
+            global.XLSX.utils.book_append_sheet(wb, ws1, 'Matriks Rekap Kelas');
+            global.XLSX.utils.book_append_sheet(wb, ws2, 'Ringkasan Per Tugas');
+            global.XLSX.writeFile(wb, fileName);
+            showToast(`📊 Rekap Timeline Kelas (${stuList.length} siswa) berhasil diekspor ke Excel (.xlsx) ✓`);
             return;
         }
         showToast('Library Excel belum termuat. Periksa koneksi internet lalu coba lagi.');
@@ -11708,6 +12132,7 @@
                     'Judul Tugas': 'Storyline, Treatment & Storyboard',
                     'Tahap Pipeline': 'Pre-Production',
                     'Sub-Konsentrasi': 'Semua',
+                    'Tanggal Mulai (YYYY-MM-DD)': '2026-11-20',
                     'Deadline (YYYY-MM-DD)': '2026-11-28',
                     'Daftar File (pisahkan koma)': 'Storyline.pdf, Treatment.pdf, Storyboard.pdf',
                     Deskripsi: 'Kumpulkan file PDF storyline, treatment, dan storyboard lengkap dengan durasi tiap scene.'
@@ -11716,6 +12141,7 @@
                     'Judul Tugas': 'Character Turnaround & Model Sheet',
                     'Tahap Pipeline': 'Pre-Production',
                     'Sub-Konsentrasi': '3D Modeller',
+                    'Tanggal Mulai (YYYY-MM-DD)': '2026-11-27',
                     'Deadline (YYYY-MM-DD)': '2026-12-03',
                     'Daftar File (pisahkan koma)': 'ModelSheet.png, Turnaround.png',
                     Deskripsi: 'Tampak depan, samping, belakang karakter utama (PNG/JPG).'
@@ -11724,6 +12150,7 @@
                     'Judul Tugas': 'Blocking & Splining Animasi Scene 01-03',
                     'Tahap Pipeline': 'Production',
                     'Sub-Konsentrasi': '3D Animator',
+                    'Tanggal Mulai (YYYY-MM-DD)': '2026-12-04',
                     'Deadline (YYYY-MM-DD)': '2026-12-12',
                     'Daftar File (pisahkan koma)': 'Scene01.mp4, Scene02.mp4, Scene03.mp4, ProjectFile.blend',
                     Deskripsi: 'Upload seluruh file playblast video dan file project animasi ke Drive.'
@@ -11732,6 +12159,7 @@
                     'Judul Tugas': 'Final Compositing, Sound & Render Master',
                     'Tahap Pipeline': 'Post-Production',
                     'Sub-Konsentrasi': 'Semua',
+                    'Tanggal Mulai (YYYY-MM-DD)': '2026-12-13',
                     'Deadline (YYYY-MM-DD)': '2026-12-20',
                     'Daftar File (pisahkan koma)': 'FinalFilm.mp4, AudioMaster.wav, ProjectComp.aep',
                     Deskripsi: 'Pastikan color grading dan audio sinkron.'
@@ -11742,16 +12170,17 @@
                 { Kolom: 'Judul Tugas', Wajib: 'YA', Keterangan: 'Nama tugas/milestone project yang harus dikerjakan siswa.' },
                 { Kolom: 'Tahap Pipeline', Wajib: 'YA', Keterangan: 'Isi salah satu: Pre-Production, Production, atau Post-Production.' },
                 { Kolom: 'Sub-Konsentrasi', Wajib: 'Opsional', Keterangan: 'Kosongkan atau isi "Semua" untuk seluruh siswa; atau pilih: 2D Animator, 2D Motion Graphic, 3D Animator, 3D Modeller, 3D Motion Graphic.' },
+                { Kolom: 'Tanggal Mulai (YYYY-MM-DD)', Wajib: 'Opsional', Keterangan: 'Tanggal mulai pengerjaan tugas untuk mengatur panjang batang Gantt Schedule Timeline (format YYYY-MM-DD / DD/MM/YYYY / Tanggal Excel).' },
                 { Kolom: 'Deadline (YYYY-MM-DD)', Wajib: 'Opsional', Keterangan: 'Format tanggal YYYY-MM-DD (misal 2026-12-15) atau DD/MM/YYYY, bisa juga langsung format Tanggal Excel.' },
                 { Kolom: 'Daftar File (pisahkan koma)', Wajib: 'Opsional', Keterangan: 'Daftar nama & ekstensi file yang harus dikumpulkan (bisa lebih dari 1, pisahkan koma — misal: Storyline.pdf, Treatment.pdf, Storyboard.pdf).' },
                 { Kolom: 'Deskripsi', Wajib: 'Opsional', Keterangan: 'Instruksi pengerjaan atau kriteria ACC.' }
             ];
 
             const wb = global.XLSX.utils.book_new();
-            global.XLSX.utils.book_append_sheet(wb, makeWorksheet(sampleRows, [36, 18, 22, 22, 42, 48]), 'Tugas Project');
-            global.XLSX.utils.book_append_sheet(wb, makeWorksheet(guideRows, [24, 12, 72]), 'Panduan Pengisian');
+            global.XLSX.utils.book_append_sheet(wb, makeWorksheet(sampleRows, [36, 18, 22, 24, 22, 42, 48]), 'Tugas Project');
+            global.XLSX.utils.book_append_sheet(wb, makeWorksheet(guideRows, [26, 12, 76]), 'Panduan Pengisian');
             global.XLSX.writeFile(wb, 'Template-ProjectTracker-AniTrack.xlsx');
-            showToast('Template Excel (.xlsx) berhasil diunduh ✓');
+            showToast('Template Excel (.xlsx) dengan kolom Tanggal Mulai berhasil diunduh ✓');
         };
 
         global.handleProjectImportFile = function (inp) {
@@ -11777,17 +12206,21 @@
                         if (!title) { skippedCount++; return; }
                         const stageRaw = pickRowField(row, ['tahap pipeline', 'tahap', 'stage', 'pipeline']);
                         const subRaw = pickRowField(row, ['sub-konsentrasi', 'sub konsentrasi', 'konsentrasi', 'subconc']);
-                        const dueRaw = pickRowField(row, ['deadline (yyyy-mm-dd)', 'deadline', 'due date', 'due_date', 'tanggal']);
+                        const startRaw = pickRowField(row, ['tanggal mulai (yyyy-mm-dd)', 'tanggal mulai', 'mulai', 'start date', 'start_date', 'tgl mulai']);
+                        const dueRaw = pickRowField(row, ['deadline (yyyy-mm-dd)', 'deadline', 'due date', 'due_date', 'tanggal selesai', 'tanggal']);
                         const filesRaw = pickRowField(row, ['daftar file (pisahkan koma)', 'daftar file', 'format file', 'files', 'nama file']);
                         const descRaw = pickRowField(row, ['deskripsi', 'instruksi', 'keterangan', 'description', 'catatan']);
+                        const normStart = normalizeExcelDate(startRaw);
+                        const normDue = normalizeExcelDate(dueRaw);
 
                         parsed.push({
                             title,
                             pipeline_stage: normalizePipelineStage(stageRaw),
                             sub_concentration: normalizeSubConcentration(subRaw),
-                            due_date: normalizeExcelDate(dueRaw),
+                            due_date: normDue,
                             description: String(descRaw || '').trim() || null,
                             created_by: currentUser.id,
+                            _startDate: (normStart && (!normDue || normStart <= normDue)) ? normStart : null,
                             _fileSpecs: parseFileSpecsInput(filesRaw)
                         });
                     });
@@ -11813,7 +12246,7 @@
                             <td class="py-2 px-3 font-bold text-[#1E293B]">${esc(r.title)}</td>
                             <td class="py-2 px-3"><span class="font-mono text-[10.5px] font-bold px-2 py-0.5 rounded bg-[#EAF4FF] text-[#0082E6]">${esc(r.pipeline_stage)}</span></td>
                             <td class="py-2 px-3 text-slate-600">${esc(r.sub_concentration || 'Semua')}</td>
-                            <td class="py-2 px-3 font-mono text-slate-600">${esc(r.due_date || '-')}</td>
+                            <td class="py-2 px-3 font-mono text-slate-600">${r._startDate ? `${esc(r._startDate)} → ` : ''}${esc(r.due_date || '-')}</td>
                             <td class="py-2 px-3 text-slate-500 max-w-[220px] truncate">${esc(r.description || '-')}</td>
                         </tr>`).join('');
 
@@ -11841,7 +12274,7 @@
             btn.disabled = true;
             btn.textContent = 'Mengimpor ke database...';
 
-            const insertPayload = pendingImportProjectRows.map(({ _fileSpecs, ...dbRow }) => dbRow);
+            const insertPayload = pendingImportProjectRows.map(({ _fileSpecs, _startDate, ...dbRow }) => dbRow);
             const { data: inserted, error } = await supabase
                 .from('project_tasks')
                 .insert(insertPayload)
@@ -11850,8 +12283,10 @@
             if (!error && Array.isArray(inserted)) {
                 const nowIso = new Date().toISOString();
                 const fileUpserts = [];
+                const startDatesToAdd = {};
                 inserted.forEach((row, idx) => {
                     const specs = pendingImportProjectRows[idx]?._fileSpecs;
+                    const sDate = pendingImportProjectRows[idx]?._startDate;
                     if (row?.id && Array.isArray(specs) && specs.length) {
                         fileUpserts.push({
                             key: `${PROJECT_FILES_PREFIX}${row.id}`,
@@ -11859,7 +12294,18 @@
                             updated_at: nowIso
                         });
                     }
+                    if (row?.id && sDate) {
+                        startDatesToAdd[row.id] = sDate;
+                    }
                 });
+                if (Object.keys(startDatesToAdd).length) {
+                    const curSched = await loadTaskScheduleMap();
+                    fileUpserts.push({
+                        key: PROJECT_SCHEDULE_MAP_KEY,
+                        value: JSON.stringify({ ...curSched, ...startDatesToAdd }),
+                        updated_at: nowIso
+                    });
+                }
                 if (fileUpserts.length) {
                     await supabase.from('app_settings').upsert(fileUpserts, { onConflict: 'key' });
                 }
@@ -12908,6 +13354,47 @@
             if (row) openTimelineTaskDetailModal(row, { prefix: 'staffTl', isStaff: true, onJumpToList: global.staffTl_jumpToTask });
         };
 
+        global.staffTl_exportClassXlsx = async () => {
+            const stuList = projectDataCache.studentList || [];
+            const allTasks = [...(projectDataCache.allTasks || [])].sort((a, b) => {
+                const da = a.due_date ? String(a.due_date).slice(0, 10) : '9999-99-99';
+                const db = b.due_date ? String(b.due_date).slice(0, 10) : '9999-99-99';
+                return da !== db ? da.localeCompare(db) : (STAGE_ORDER[a.pipeline_stage] ?? 9) - (STAGE_ORDER[b.pipeline_stage] ?? 9);
+            });
+            const q = String(staffTimelineState.search || '').trim().toLowerCase();
+            const targetStudents = stuList.filter((s) => {
+                if (staffTimelineState.classFilter && s.class_name !== staffTimelineState.classFilter) return false;
+                if (staffTimelineState.subconcFilter && s.sub_concentration !== staffTimelineState.subconcFilter) return false;
+                if (staffTimelineState.statusFilter) {
+                    const m = computeTimelineMetrics(getStaffTimelineRows(s));
+                    if (staffTimelineState.statusFilter === 'late' && m.lateCount === 0) return false;
+                    if (staffTimelineState.statusFilter === 'revisi' && m.revisiCount === 0) return false;
+                    if (staffTimelineState.statusFilter === 'done' && !(m.total > 0 && m.reportedCount === m.total)) return false;
+                }
+                if (q) {
+                    const hay = `${s.full_name || ''} ${s.username || ''} ${s.class_name || ''} ${s.sub_concentration || ''}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
+            if (!targetStudents.length) {
+                showToast('Tidak ada siswa pada filter saat ini untuk diekspor.');
+                return;
+            }
+            const labelParts = [];
+            if (staffTimelineState.classFilter) labelParts.push(`Kelas ${staffTimelineState.classFilter}`);
+            if (staffTimelineState.subconcFilter) labelParts.push(staffTimelineState.subconcFilter);
+            if (staffTimelineState.statusFilter === 'late') labelParts.push('Terlambat');
+            else if (staffTimelineState.statusFilter === 'revisi') labelParts.push('Revisi');
+            else if (staffTimelineState.statusFilter === 'done') labelParts.push('Sudah Lapor Semua');
+            const scopeLabel = labelParts.length ? labelParts.join(' • ') : (expectedRole === 'mentor' ? 'Siswa Bimbingan' : 'Semua Kelas');
+            await exportClassTimelineRecapXlsx(targetStudents, allTasks, {
+                subMap: projectDataCache.subMap || {},
+                scheduleMap: projectDataCache.taskScheduleMap || {},
+                scopeLabel
+            });
+        };
+
         function renderStaffTimelines() {
             const box = document.getElementById('staffTimelineContainer');
             if (!box) return;
@@ -12972,7 +13459,14 @@
 
             box.innerHTML = `
                 <div class="space-y-3">
-                    <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-3.5">
+                    <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-3.5 space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-xs font-extrabold text-[#1E293B]">📅 Daftar Schedule Timeline Siswa (${filtered.length})</span>
+                            <button type="button" onclick="staffTl_exportClassXlsx()"
+                                class="px-3.5 py-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold shadow-xs transition cursor-pointer">
+                                📊 Export Rekap Kelas (.xlsx)
+                            </button>
+                        </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                             <input type="text" value="${esc(staffTimelineState.search)}" oninput="setStaffTimelineFilter('search', this.value)"
                                 placeholder="Cari nama siswa..."
@@ -13213,6 +13707,7 @@
         computeTimelineMetrics,
         buildAccScheduleGanttHtml,
         exportAccTimelineXlsx,
+        exportClassTimelineRecapXlsx,
         printAccTimelinePdf,
         initStudentTimelineController,
         openFeedbackHistoryModal,
