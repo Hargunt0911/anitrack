@@ -591,6 +591,11 @@ CREATE POLICY "app_settings_public_showcase_read" ON public.app_settings
     FOR SELECT TO anon, authenticated
     USING (key = 'showcase_gallery_v1');
 
+CREATE POLICY "app_settings_staff_showcase_write" ON public.app_settings
+    FOR ALL TO anon, authenticated
+    USING (public.anitrack_is_staff() AND key = 'showcase_gallery_v1')
+    WITH CHECK (public.anitrack_is_staff() AND key = 'showcase_gallery_v1');
+
 CREATE POLICY "app_settings_select_scoped" ON public.app_settings
     FOR SELECT TO anon, authenticated
     USING (

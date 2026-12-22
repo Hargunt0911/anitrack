@@ -3851,6 +3851,7 @@
     let showcaseCache = [];
     let showcaseFilterSubconc = '';
     let showcaseCoverDraft = '';
+    let showcaseEditingId = null;
 
     async function loadShowcaseItems() {
         if (!supabase) return [];
@@ -3875,30 +3876,49 @@
         }, { onConflict: 'key' });
     }
 
+    function resetShowcaseFormUI() {
+        showcaseEditingId = null;
+        showcaseCoverDraft = '';
+        const form = document.getElementById('showcaseAddForm');
+        if (form) form.reset();
+        const titleEl = document.getElementById('showcaseFormTitle');
+        if (titleEl) titleEl.textContent = 'Tambahkan Karya Final ke Galeri Showcase';
+        const btnEl = document.getElementById('scSubmitBtn');
+        if (btnEl) btnEl.textContent = '💾 Publikasikan';
+        const hintEl = document.getElementById('scCoverHint');
+        if (hintEl) hintEl.textContent = 'Otomatis pakai thumbnail YouTube jika kosong.';
+        const pubEl = document.getElementById('scPublished');
+        if (pubEl) pubEl.checked = true;
+    }
+
     function renderShowcaseGrid(currentUserObj) {
         const grid = document.getElementById('showcaseGalleryGrid');
         if (!grid) return;
-        const filtered = showcaseCache.filter((it) => {
+        const isStaff = isAnyAdmin(currentUserObj) || currentUserObj?.role === 'mentor';
+        const visibleBase = isStaff ? showcaseCache : showcaseCache.filter((it) => it && it.is_published !== false);
+        const filtered = visibleBase.filter((it) => {
             if (!showcaseFilterSubconc) return true;
             if (showcaseFilterSubconc === '2D') return (it.sub_concentration || '').startsWith('2D');
             if (showcaseFilterSubconc === '3D') return (it.sub_concentration || '').startsWith('3D');
             return it.sub_concentration === showcaseFilterSubconc;
         });
-        const isStaff = isAnyAdmin(currentUserObj) || currentUserObj?.role === 'mentor';
         if (!filtered.length) {
-            grid.innerHTML = `<div class="col-span-full p-10 text-center text-xs text-slate-400">Belum ada karya final di galeri untuk filter ini. Klik <strong>+ Tambah Karya</strong> untuk mulai memamerkan karya terbaik!</div>`;
+            grid.innerHTML = `<div class="col-span-full p-10 text-center text-xs text-slate-400">${isStaff
+                ? 'Belum ada karya final di galeri untuk filter ini. Klik <strong>+ Tambah Karya</strong> untuk mulai mengkurasi karya terbaik!'
+                : 'Belum ada karya final yang dipublikasikan untuk filter ini.'}</div>`;
             return;
         }
         grid.innerHTML = filtered.map((it) => {
             const thumb = it.cover_image || getYoutubeThumbUrl(it.work_url) || '';
-            const canDel = isStaff || (currentUserObj?.id && it.created_by_id === currentUserObj.id);
+            const isPub = it.is_published !== false;
             return `
-                <div class="bg-white border border-[#EDF1F7] rounded-2xl overflow-hidden shadow-card flex flex-col">
+                <div class="bg-white border ${isPub ? 'border-[#EDF1F7]' : 'border-[#FDE68A]'} rounded-2xl overflow-hidden shadow-card flex flex-col">
                     <div class="relative h-40 bg-slate-900 overflow-hidden">
                         ${thumb
                             ? `<img src="${esc(thumb)}" alt="${esc(it.title)}" onclick="openProofLightbox(this.src, '${esc(it.title)} — ${esc(it.student_name)}')" class="w-full h-full object-cover cursor-zoom-in hover:scale-105 transition duration-300" />`
                             : `<div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#0082E6] to-[#4F46E5] text-white text-3xl">🎬</div>`}
                         <span class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-slate-900/75 text-white text-[10px] font-bold">${esc(it.sub_concentration || 'Animasi')}</span>
+                        ${isStaff ? `<span class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold ${isPub ? 'bg-[#16A34A]/90 text-white' : 'bg-[#F59E0B]/95 text-white'}">${isPub ? '🌐 Publik' : '📝 Draft'}</span>` : ''}
                     </div>
                     <div class="p-3.5 flex-1 flex flex-col justify-between space-y-2.5 text-xs">
                         <div class="space-y-1">
@@ -3906,11 +3926,19 @@
                             <div class="text-[11px] font-semibold text-[#0082E6]">${esc(it.student_name)} • ${esc(it.class_name || '-')}</div>
                             ${it.description ? `<p class="text-[11px] text-slate-500 line-clamp-2">${esc(it.description)}</p>` : ''}
                         </div>
-                        <div class="flex items-center justify-between gap-2 pt-2 border-t border-[#F1F5F9]">
+                        <div class="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[#F1F5F9]">
                             ${it.work_url
-                                ? `<a href="${esc(it.work_url)}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-[#0095FF] hover:bg-[#0082E6] text-white text-[11px] font-bold transition">▶ Tonton / Buka Karya ↗</a>`
+                                ? `<a href="${esc(it.work_url)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-[#0095FF] hover:bg-[#0082E6] text-white text-[11px] font-bold transition">▶ Buka ↗</a>`
                                 : `<span class="text-[10.5px] text-slate-400">${esc(formatDateOnly(it.created_at))}</span>`}
-                            ${canDel ? `<button type="button" onclick="deleteShowcaseItem('${esc(it.id)}')" class="px-2 py-1 rounded-lg bg-[#FFF0F4] hover:bg-[#F13B6E] text-[#E11D48] hover:text-white text-[10.5px] font-bold cursor-pointer">Hapus</button>` : ''}
+                            ${isStaff ? `
+                            <div class="flex items-center gap-1">
+                                <button type="button" onclick="toggleShowcasePublish('${esc(it.id)}')" title="${isPub ? 'Pindahkan ke Draft (sembunyikan dari karya.html)' : 'Terbitkan ke galeri publik karya.html'}"
+                                    class="px-2 py-1 rounded-lg ${isPub ? 'bg-[#FFFBEB] hover:bg-[#F59E0B] text-[#B45309]' : 'bg-[#E7F9EE] hover:bg-[#16A34A] text-[#15803D]'} hover:text-white text-[10.5px] font-bold cursor-pointer transition">${isPub ? 'Draft' : 'Terbitkan'}</button>
+                                <button type="button" onclick="editShowcaseItem('${esc(it.id)}')"
+                                    class="px-2 py-1 rounded-lg bg-[#EAF4FF] hover:bg-[#0095FF] text-[#0082E6] hover:text-white text-[10.5px] font-bold cursor-pointer transition">✎ Edit</button>
+                                <button type="button" onclick="deleteShowcaseItem('${esc(it.id)}')"
+                                    class="px-2 py-1 rounded-lg bg-[#FFF0F4] hover:bg-[#F13B6E] text-[#E11D48] hover:text-white text-[10.5px] font-bold cursor-pointer transition">Hapus</button>
+                            </div>` : ''}
                         </div>
                     </div>
                 </div>`;
@@ -3919,8 +3947,10 @@
 
     async function openShowcaseGalleryModal(currentUserObj = null) {
         const user = currentUserObj || getUser() || {};
+        const isStaff = isAnyAdmin(user) || user?.role === 'mentor';
         await loadShowcaseItems();
         showcaseCoverDraft = '';
+        showcaseEditingId = null;
 
         let modal = document.getElementById('anitrackShowcaseModal');
         if (!modal) {
@@ -3930,7 +3960,7 @@
             modal.onclick = (e) => { if (e.target === modal) modal.classList.add('hidden'); };
             modal.innerHTML = `
                 <div class="relative max-w-5xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl border border-[#EDF1F7] flex flex-col max-h-[90vh]">
-                    <div class="px-5 py-4 border-b border-[#EDF1F7] bg-gradient-to-r from-[#0F172A] to-[#1E3A8A] text-white flex items-center justify-between gap-3">
+                    <div class="px-5 py-4 border-b border-[#EDF1F7] bg-gradient-to-r from-[#0F172A] to-[#1E3A8A] text-white flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#F7C200]">🎬 Showcase Karya Final SMKN 4 Malang</div>
                             <div class="text-base font-extrabold">Galeri Portofolio &amp; Film Animasi Siswa</div>
@@ -3940,7 +3970,7 @@
                                 class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition">🌐 Galeri Publik ↗</a>
                             <button type="button" onclick="AniTrack.copyTextToClipboard(window.location.origin + window.location.pathname.replace(/[^/]*$/, '') + 'karya.html', 'Link Galeri Karya Publik disalin ✓')"
                                 class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer transition" title="Salin link publik untuk industri / orang tua">🔗 Salin Link</button>
-                            <button type="button" onclick="document.getElementById('showcaseAddForm').classList.toggle('hidden')"
+                            <button id="showcaseAddToggleBtn" type="button" onclick="toggleShowcaseAddForm()"
                                 class="px-3.5 py-1.5 rounded-xl bg-[#F7C200] hover:bg-[#E6AE00] text-[#1E293B] text-xs font-extrabold cursor-pointer">+ Tambah Karya</button>
                             <button type="button" onclick="document.getElementById('anitrackShowcaseModal').classList.add('hidden')"
                                 class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm cursor-pointer">✕</button>
@@ -3948,7 +3978,10 @@
                     </div>
                     <div class="p-4 sm:p-5 overflow-y-auto space-y-4 bg-[#FAFBFD] flex-1">
                         <form id="showcaseAddForm" class="hidden bg-white border border-[#DCEBFF] rounded-2xl p-4 space-y-3 text-xs">
-                            <div class="font-extrabold text-[#1E293B]">Tambahkan Karya Final ke Galeri Showcase</div>
+                            <div class="flex items-center justify-between gap-2">
+                                <div id="showcaseFormTitle" class="font-extrabold text-[#1E293B]">Tambahkan Karya Final ke Galeri Showcase</div>
+                                <button type="button" onclick="cancelShowcaseEdit()" class="text-[11px] font-bold text-slate-400 hover:text-slate-600 cursor-pointer">✕ Batal</button>
+                            </div>
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                                 <input id="scTitle" type="text" required placeholder="Judul Karya / Film *" class="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F7F9FC]" />
                                 <input id="scStudent" type="text" required placeholder="Nama Siswa / Tim *" class="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F7F9FC]" />
@@ -3960,12 +3993,18 @@
                             </div>
                             <textarea id="scDesc" rows="2" placeholder="Sinopsis singkat / software yang digunakan (Blender, After Effects, dll)..." class="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F7F9FC]"></textarea>
                             <div class="flex flex-wrap items-center justify-between gap-2">
-                                <label class="px-3 py-1.5 rounded-lg bg-[#EAF4FF] hover:bg-[#0095FF] text-[#0082E6] hover:text-white font-bold cursor-pointer transition">
-                                    🖼️ Upload Poster / Thumbnail (Opsional)
-                                    <input id="scCoverFile" type="file" accept="image/*" class="hidden" onchange="handleShowcaseCoverPick(this)" />
-                                </label>
+                                <div class="flex flex-wrap items-center gap-3">
+                                    <label class="px-3 py-1.5 rounded-lg bg-[#EAF4FF] hover:bg-[#0095FF] text-[#0082E6] hover:text-white font-bold cursor-pointer transition">
+                                        🖼️ Upload Poster / Thumbnail (Opsional)
+                                        <input id="scCoverFile" type="file" accept="image/*" class="hidden" onchange="handleShowcaseCoverPick(this)" />
+                                    </label>
+                                    <label class="inline-flex items-center gap-1.5 font-bold text-slate-600 cursor-pointer select-none">
+                                        <input id="scPublished" type="checkbox" checked class="w-4 h-4 accent-[#16A34A] rounded" />
+                                        <span>🌐 Tampilkan di Galeri Publik (<code>karya.html</code>)</span>
+                                    </label>
+                                </div>
                                 <span id="scCoverHint" class="text-[11px] text-slate-400">Otomatis pakai thumbnail YouTube jika kosong.</span>
-                                <button type="submit" class="px-4 py-2 rounded-xl bg-[#0095FF] hover:bg-[#0082E6] text-white font-bold cursor-pointer">💾 Publikasikan</button>
+                                <button id="scSubmitBtn" type="submit" class="px-4 py-2 rounded-xl bg-[#0095FF] hover:bg-[#0082E6] text-white font-bold cursor-pointer">💾 Publikasikan</button>
                             </div>
                         </form>
 
@@ -3982,42 +4021,115 @@
             modal.querySelector('#showcaseAddForm').addEventListener('submit', async (e) => {
                 e.preventDefault();
                 const u = getUser() || {};
-                const item = {
-                    id: `sc_${Date.now()}`,
-                    title: document.getElementById('scTitle').value.trim(),
-                    student_name: document.getElementById('scStudent').value.trim(),
-                    class_name: document.getElementById('scClass').value.trim() || u.class_name || '',
-                    sub_concentration: document.getElementById('scSubconc').value,
-                    work_url: document.getElementById('scUrl').value.trim(),
-                    description: document.getElementById('scDesc').value.trim(),
-                    cover_image: showcaseCoverDraft || '',
-                    created_by_id: u.id || '',
-                    created_at: new Date().toISOString()
-                };
-                const next = [item, ...showcaseCache];
+                const canCurate = isAnyAdmin(u) || u?.role === 'mentor';
+                if (!canCurate) {
+                    showToast('Hanya Guru Pembimbing & Admin yang dapat mengkurasi Galeri Showcase.');
+                    return;
+                }
+                const isPublished = document.getElementById('scPublished')?.checked !== false;
+                let next;
+                if (showcaseEditingId) {
+                    const existing = showcaseCache.find((x) => x.id === showcaseEditingId);
+                    const updated = {
+                        ...(existing || {}),
+                        id: showcaseEditingId,
+                        title: document.getElementById('scTitle').value.trim(),
+                        student_name: document.getElementById('scStudent').value.trim(),
+                        class_name: document.getElementById('scClass').value.trim(),
+                        sub_concentration: document.getElementById('scSubconc').value,
+                        work_url: document.getElementById('scUrl').value.trim(),
+                        description: document.getElementById('scDesc').value.trim(),
+                        cover_image: showcaseCoverDraft || existing?.cover_image || '',
+                        is_published: isPublished,
+                        updated_at: new Date().toISOString()
+                    };
+                    next = showcaseCache.map((x) => (x.id === showcaseEditingId ? updated : x));
+                } else {
+                    const item = {
+                        id: `sc_${Date.now()}`,
+                        title: document.getElementById('scTitle').value.trim(),
+                        student_name: document.getElementById('scStudent').value.trim(),
+                        class_name: document.getElementById('scClass').value.trim(),
+                        sub_concentration: document.getElementById('scSubconc').value,
+                        work_url: document.getElementById('scUrl').value.trim(),
+                        description: document.getElementById('scDesc').value.trim(),
+                        cover_image: showcaseCoverDraft || '',
+                        is_published: isPublished,
+                        created_by_id: u.id || '',
+                        created_at: new Date().toISOString()
+                    };
+                    next = [item, ...showcaseCache];
+                }
+                const wasEdit = Boolean(showcaseEditingId);
                 const { error } = await saveShowcaseItems(next);
                 if (error) { showToast(`Gagal menyimpan karya: ${error.message}`); return; }
-                e.target.reset();
-                showcaseCoverDraft = '';
-                document.getElementById('scCoverHint').textContent = 'Otomatis pakai thumbnail YouTube jika kosong.';
+                resetShowcaseFormUI();
                 e.target.classList.add('hidden');
-                showToast('Karya berhasil dipublikasikan ke Galeri Showcase 🎬');
+                showToast(wasEdit
+                    ? 'Perubahan karya Showcase disimpan ✓'
+                    : (isPublished ? 'Karya berhasil dipublikasikan ke Galeri Showcase 🎬' : 'Karya disimpan sebagai Draft 📝'));
                 renderShowcaseGrid(u);
             });
         }
 
-        if (user.role === 'student') {
-            const stuInp = document.getElementById('scStudent');
-            const clsInp = document.getElementById('scClass');
-            const scInp = document.getElementById('scSubconc');
-            if (stuInp && !stuInp.value) stuInp.value = user.full_name || '';
-            if (clsInp && !clsInp.value) clsInp.value = user.class_name || '';
-            if (scInp && user.sub_concentration) scInp.value = user.sub_concentration;
+        const addBtn = document.getElementById('showcaseAddToggleBtn');
+        const addForm = document.getElementById('showcaseAddForm');
+        if (addBtn) addBtn.classList.toggle('hidden', !isStaff);
+        if (addForm) {
+            resetShowcaseFormUI();
+            addForm.classList.add('hidden');
         }
         renderShowcaseGrid(user);
         modal.classList.remove('hidden');
     }
 
+    global.toggleShowcaseAddForm = function () {
+        const form = document.getElementById('showcaseAddForm');
+        if (!form) return;
+        const willOpen = form.classList.contains('hidden');
+        resetShowcaseFormUI();
+        form.classList.toggle('hidden', !willOpen);
+        if (willOpen) document.getElementById('scTitle')?.focus();
+    };
+    global.cancelShowcaseEdit = function () {
+        resetShowcaseFormUI();
+        document.getElementById('showcaseAddForm')?.classList.add('hidden');
+    };
+    global.editShowcaseItem = function (id) {
+        const it = showcaseCache.find((x) => x.id === id);
+        const form = document.getElementById('showcaseAddForm');
+        if (!it || !form) return;
+        showcaseEditingId = it.id;
+        showcaseCoverDraft = '';
+        document.getElementById('scTitle').value = it.title || '';
+        document.getElementById('scStudent').value = it.student_name || '';
+        document.getElementById('scClass').value = it.class_name || '';
+        document.getElementById('scSubconc').value = it.sub_concentration || SUBCONCS[0];
+        document.getElementById('scUrl').value = it.work_url || '';
+        document.getElementById('scDesc').value = it.description || '';
+        const pubEl = document.getElementById('scPublished');
+        if (pubEl) pubEl.checked = it.is_published !== false;
+        const titleEl = document.getElementById('showcaseFormTitle');
+        if (titleEl) titleEl.textContent = `✎ Edit Karya: ${it.title || ''}`;
+        const btnEl = document.getElementById('scSubmitBtn');
+        if (btnEl) btnEl.textContent = '💾 Simpan Perubahan';
+        const hintEl = document.getElementById('scCoverHint');
+        if (hintEl) hintEl.textContent = it.cover_image ? 'Poster lama dipertahankan (upload baru jika ingin mengganti).' : 'Otomatis pakai thumbnail YouTube jika kosong.';
+        form.classList.remove('hidden');
+        form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+    global.toggleShowcasePublish = async function (id) {
+        const u = getUser() || {};
+        if (!(isAnyAdmin(u) || u?.role === 'mentor')) return;
+        const target = showcaseCache.find((x) => x.id === id);
+        if (!target) return;
+        const nextPub = target.is_published === false;
+        const next = showcaseCache.map((x) => (x.id === id ? { ...x, is_published: nextPub, updated_at: new Date().toISOString() } : x));
+        const { error } = await saveShowcaseItems(next);
+        if (error) { showToast(`Gagal mengubah status: ${error.message}`); return; }
+        showToast(nextPub ? 'Karya diterbitkan ke Galeri Publik (karya.html) 🌐' : 'Karya dipindahkan ke Draft 📝');
+        renderShowcaseGrid(u);
+    };
     global.handleShowcaseCoverPick = async function (inp) {
         const f = inp.files?.[0];
         if (!f) return;
@@ -4036,12 +4148,18 @@
         renderShowcaseGrid(getUser() || {});
     };
     global.deleteShowcaseItem = async function (id) {
+        const u = getUser() || {};
+        if (!(isAnyAdmin(u) || u?.role === 'mentor')) return;
         if (!confirm('Hapus karya ini dari Galeri Showcase?')) return;
         const next = showcaseCache.filter((x) => x.id !== id);
         const { error } = await saveShowcaseItems(next);
         if (error) { showToast(`Gagal menghapus: ${error.message}`); return; }
+        if (showcaseEditingId === id) {
+            resetShowcaseFormUI();
+            document.getElementById('showcaseAddForm')?.classList.add('hidden');
+        }
         showToast('Karya dihapus dari Galeri.');
-        renderShowcaseGrid(getUser() || {});
+        renderShowcaseGrid(u);
     };
 
     // ==================== 7. KALENDER DEADLINE & TIMELINE GANTT PRODUKSI ====================
@@ -4898,6 +5016,9 @@
             weeks.push({ label: `W${w + 1}`, sub: sLbl, startMs: ws, endMs: we });
         }
 
+        // Lazy-load ExcelJS (hanya diunduh saat tombol Export diklik agar halaman & APK ringan)
+        await ensureExcelJsLoaded();
+
         // Jalur utama: ExcelJS (styled .xlsx dengan warna, border, KOP, & batang Gantt berwarna!)
         if (global.ExcelJS && global.ExcelJS.Workbook) {
             try {
@@ -5132,6 +5253,7 @@
         }
 
         // Fallback tetap .xlsx (SheetJS) — bukan CSV!
+        try { await ensureSheetJsLoaded(); } catch { /* handled below */ }
         if (global.XLSX) {
             const wb = global.XLSX.utils.book_new();
             const sheetRows = list.map((r, idx) => {
@@ -5251,6 +5373,8 @@
         const safeScope = scopeLabel.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Kelas';
         const stamp = todayYmd || 'export';
         const fileName = `Rekap-Timeline_${safeScope}_${stamp}.xlsx`;
+
+        await ensureExcelJsLoaded();
 
         if (global.ExcelJS && global.ExcelJS.Workbook) {
             try {
@@ -5534,6 +5658,7 @@
         }
 
         // Fallback tetap .xlsx (SheetJS) — bukan CSV!
+        try { await ensureSheetJsLoaded(); } catch { /* handled below */ }
         if (global.XLSX) {
             const wb = global.XLSX.utils.book_new();
             const sheet1Rows = matrixRows.map((mr, idx) => {
@@ -5695,7 +5820,7 @@
                             <option value="Post-Production" ${stageFilter === 'Post-Production' ? 'selected' : ''}>Post-Prod</option>
                         </select>
                         <button type="button" onclick="${prefix}_exportXlsx()" title="Export Schedule Timeline ke Excel (.xlsx) berwarna"
-                            class="px-3 h-8 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] font-extrabold flex items-center gap-1 shadow-xs transition cursor-pointer">
+                            class="hidden md:flex px-3 h-8 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] font-extrabold items-center gap-1 shadow-xs transition cursor-pointer">
                             📊 Export Excel
                         </button>
                         <button type="button" onclick="${prefix}_printPdf()" title="Cetak / Simpan PDF"
@@ -6639,6 +6764,51 @@
         }
     }
 
+    const SHEETJS_CDN_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+    const EXCELJS_CDN_URL = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    const externalScriptPromises = {};
+
+    function loadExternalScriptOnce(url, checkFn) {
+        if (typeof checkFn === 'function' && checkFn()) return Promise.resolve(true);
+        if (externalScriptPromises[url]) return externalScriptPromises[url];
+        externalScriptPromises[url] = new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = url;
+            s.async = true;
+            s.onload = () => {
+                if (!checkFn || checkFn()) resolve(true);
+                else {
+                    delete externalScriptPromises[url];
+                    reject(new Error('Library Excel gagal diinisialisasi.'));
+                }
+            };
+            s.onerror = () => {
+                delete externalScriptPromises[url];
+                reject(new Error('Gagal memuat library Excel (.xlsx). Periksa koneksi internet lalu coba lagi.'));
+            };
+            (document.head || document.documentElement).appendChild(s);
+        });
+        return externalScriptPromises[url];
+    }
+
+    async function ensureSheetJsLoaded() {
+        if (global.XLSX) return global.XLSX;
+        showToast('Memuat modul Excel (.xlsx)...');
+        await loadExternalScriptOnce(SHEETJS_CDN_URL, () => Boolean(global.XLSX));
+        return global.XLSX;
+    }
+
+    async function ensureExcelJsLoaded() {
+        if (global.ExcelJS && global.ExcelJS.Workbook) return global.ExcelJS;
+        showToast('Memuat modul Excel berwarna (.xlsx)...');
+        try {
+            await loadExternalScriptOnce(EXCELJS_CDN_URL, () => Boolean(global.ExcelJS && global.ExcelJS.Workbook));
+            return global.ExcelJS;
+        } catch {
+            return null;
+        }
+    }
+
     function makeWorksheet(rows, colWidths) {
         const ws = global.XLSX.utils.json_to_sheet(rows.length ? rows : [{ Info: 'Belum ada data' }]);
         if (colWidths?.length) ws['!cols'] = colWidths.map((wch) => ({ wch }));
@@ -6646,6 +6816,7 @@
     }
 
     async function buildExportWorkbooks() {
+        await ensureSheetJsLoaded();
         if (typeof global.XLSX === 'undefined') throw new Error('Library Excel (.xlsx) belum termuat.');
 
         const [{ data: profiles }, { data: materials }, { data: tasks }, { data: progress }, { data: projTasks }, { data: projSubs }, checklistColsMap, { data: checklistRowsRaw }, { data: fbLogRaw }, { data: matProgRaw }, kpiCfgExport] = await Promise.all([
@@ -9424,14 +9595,14 @@
                             </div>
                         </div>
 
-                        <!-- Opsi Excel Ringkas khusus Layar HP -->
+                        <!-- Opsi Excel Ringkas khusus Layar HP (Tanpa Export di Mobile) -->
+                        ${canEditAnyInTab ? `
                         <details class="md:hidden rounded-xl bg-white border border-[#DCEBFF] px-3.5 py-2.5">
                             <summary class="text-xs font-extrabold text-[#0082E6] cursor-pointer select-none flex items-center justify-between">
-                                <span>📂 Opsi Excel (Download / Import / Export)</span>
+                                <span>📂 Opsi Excel (Format / Import)</span>
                                 <span class="text-slate-400 text-[11px]">Ketuk ▾</span>
                             </summary>
                             <div class="pt-3 flex flex-col gap-2">
-                                ${canEditAnyInTab ? `
                                 <button type="button" onclick="downloadChecklistTemplateXlsx()"
                                     class="w-full px-3.5 py-2.5 rounded-xl bg-[#EAF4FF] text-[#0082E6] text-xs font-bold transition cursor-pointer text-center">
                                     📄 Download Format (.xlsx)
@@ -9439,13 +9610,9 @@
                                 <label for="importChecklistXlsxInput"
                                     class="w-full px-3.5 py-2.5 rounded-xl bg-[#FFF6D6] text-[#9A6F00] text-xs font-bold transition cursor-pointer text-center block">
                                     📤 Import Spreadsheet (.xlsx)
-                                </label>` : ''}
-                                <button type="button" onclick="exportChecklistXlsx()"
-                                    class="w-full px-3.5 py-2.5 rounded-xl bg-[#E2F5F2] text-[#1D5E55] text-xs font-bold transition cursor-pointer text-center">
-                                    📥 Export Project Update (.xlsx)
-                                </button>
+                                </label>
                             </div>
-                        </details>
+                        </details>` : ''}
 
                         ${canEditAnyInTab ? `
                         <div class="hidden md:flex rounded-xl bg-white/90 border border-[#DCEBFF] px-3.5 py-2.5 flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
@@ -10659,11 +10826,11 @@
             loadProjectTracker();
         };
 
-        global.exportArchiveSnapshotXlsx = function (encodedKey) {
+        global.exportArchiveSnapshotXlsx = async function (encodedKey) {
             const key = decodeURIComponent(encodedKey || '');
             const arc = (projectDataCache.archives || []).find((a) => a.key === key);
             if (!arc) { showToast('Arsip tidak ditemukan.'); return; }
-            if (typeof global.XLSX === 'undefined') { showToast('Library Excel belum termuat.'); return; }
+            try { await ensureSheetJsLoaded(); } catch (err) { showToast(err.message); return; }
             const excelRows = (arc.rows || []).map((r, idx) => {
                 const obj = {
                     No: idx + 1,
@@ -10742,7 +10909,7 @@
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0">
                             <button type="button" onclick="exportArchiveSnapshotXlsx('${encodeURIComponent(a.key)}')"
-                                class="px-3 py-1.5 rounded-lg bg-[#E2F5F2] hover:bg-[#4CB6A7] text-[#1D5E55] hover:text-white text-[11px] font-bold transition cursor-pointer">
+                                class="hidden md:inline-flex px-3 py-1.5 rounded-lg bg-[#E2F5F2] hover:bg-[#4CB6A7] text-[#1D5E55] hover:text-white text-[11px] font-bold transition cursor-pointer">
                                 📥 Export .xlsx
                             </button>
                             ${isAnyAdmin(currentUser) ? `
@@ -11427,8 +11594,8 @@
             };
         }
 
-        global.downloadChecklistTemplateXlsx = function () {
-            if (typeof global.XLSX === 'undefined') { showToast('Library Excel belum termuat.'); return; }
+        global.downloadChecklistTemplateXlsx = async function () {
+            try { await ensureSheetJsLoaded(); } catch (err) { showToast(err.message); return; }
             const { checklistColsMap = {}, checklistRowMap = {} } = projectDataCache;
             const statusText = Object.fromEntries(CHECKLIST_STATUS_OPTIONS.map((o) => [o.value, o.label]));
             const wb = global.XLSX.utils.book_new();
@@ -11496,7 +11663,7 @@
         global.handleChecklistImportFile = async function (inp) {
             const file = inp?.files?.[0];
             if (!file) return;
-            if (typeof global.XLSX === 'undefined') { showToast('Library Excel belum termuat.'); inp.value = ''; return; }
+            try { await ensureSheetJsLoaded(); } catch (err) { showToast(err.message); inp.value = ''; return; }
             try {
                 const buf = await file.arrayBuffer();
                 const wb = global.XLSX.read(buf, { type: 'array' });
@@ -11633,8 +11800,8 @@
             }
         };
 
-        global.exportChecklistXlsx = function () {
-            if (typeof global.XLSX === 'undefined') { showToast('Library Excel belum termuat.'); return; }
+        global.exportChecklistXlsx = async function () {
+            try { await ensureSheetJsLoaded(); } catch (err) { showToast(err.message); return; }
             const { checklistColsMap = {}, checklistRowMap = {}, mentorsList = [] } = projectDataCache;
             const mentorMap = Object.fromEntries(mentorsList.map((m) => [m.id, m.full_name]));
             const statusText = Object.fromEntries(CHECKLIST_STATUS_OPTIONS.map((o) => [o.value, o.label]));
@@ -12111,11 +12278,8 @@
             return '';
         }
 
-        global.downloadProjectTemplateXlsx = function () {
-            if (typeof global.XLSX === 'undefined') {
-                showToast('Library Excel (.xlsx) belum termuat.');
-                return;
-            }
+        global.downloadProjectTemplateXlsx = async function () {
+            try { await ensureSheetJsLoaded(); } catch (err) { showToast(err.message); return; }
             const sampleRows = [
                 {
                     'Judul Tugas': 'Storyline, Treatment & Storyboard',
@@ -12172,13 +12336,10 @@
             showToast('Template Excel (.xlsx) dengan kolom Tanggal Mulai berhasil diunduh ✓');
         };
 
-        global.handleProjectImportFile = function (inp) {
+        global.handleProjectImportFile = async function (inp) {
             const file = inp.files?.[0];
             if (!file) return;
-            if (typeof global.XLSX === 'undefined') {
-                showToast('Library Excel (.xlsx) belum termuat.');
-                return;
-            }
+            try { await ensureSheetJsLoaded(); } catch (err) { showToast(err.message); inp.value = ''; return; }
             const reader = new FileReader();
             reader.onload = (ev) => {
                 try {
@@ -12700,11 +12861,11 @@
                     </div>
                     <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
                         <button type="button" onclick="toggleKpiSettingsPanel()" aria-expanded="${kpiFilterState.showSettings}"
-                            class="col-span-2 sm:col-span-1 min-h-[40px] px-3.5 py-2 rounded-xl ${kpiFilterState.showSettings ? 'bg-[#0095FF] text-white' : 'bg-white border border-[#E2E8F0] hover:border-[#0095FF] text-[#1E293B]'} text-xs font-bold transition cursor-pointer">
+                            class="min-h-[40px] px-3.5 py-2 rounded-xl ${kpiFilterState.showSettings ? 'bg-[#0095FF] text-white' : 'bg-white border border-[#E2E8F0] hover:border-[#0095FF] text-[#1E293B]'} text-xs font-bold transition cursor-pointer">
                             ⚙️ ${canEditCfg ? 'Atur Bobot &amp; Target' : 'Lihat Bobot'}
                         </button>
                         <button type="button" onclick="exportKpiExcel()"
-                            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#E2F5F2] hover:bg-[#4CB6A7] text-[#1D5E55] hover:text-white text-xs font-bold transition cursor-pointer">
+                            class="hidden md:inline-flex items-center justify-center min-h-[40px] px-3.5 py-2 rounded-xl bg-[#E2F5F2] hover:bg-[#4CB6A7] text-[#1D5E55] hover:text-white text-xs font-bold transition cursor-pointer">
                             📥 Export Excel
                         </button>
                         <button type="button" onclick="printFilteredKpiReportsPdf()"
@@ -12904,11 +13065,8 @@
             }
         };
 
-        global.exportKpiExcel = function () {
-            if (typeof global.XLSX === 'undefined') {
-                showToast('Library Excel (.xlsx) belum termuat.');
-                return;
-            }
+        global.exportKpiExcel = async function () {
+            try { await ensureSheetJsLoaded(); } catch (err) { showToast(err.message); return; }
             const filtered = getFilteredKpiItems();
             if (!filtered.length) {
                 showToast('Tidak ada data KPI siswa untuk diekspor.');
@@ -13452,7 +13610,7 @@
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <span class="text-xs font-extrabold text-[#1E293B]">📅 Daftar Schedule Timeline Siswa (${filtered.length})</span>
                             <button type="button" onclick="staffTl_exportClassXlsx()"
-                                class="px-3.5 py-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold shadow-xs transition cursor-pointer">
+                                class="hidden md:inline-flex items-center px-3.5 py-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold shadow-xs transition cursor-pointer">
                                 📊 Export Rekap Kelas (.xlsx)
                             </button>
                         </div>
@@ -13731,6 +13889,8 @@
         postToGas,
         syncDailyTaskToDrive,
         updateDriveConnUI,
+        ensureSheetJsLoaded,
+        ensureExcelJsLoaded,
         buildExportWorkbooks,
         bindDriveAndExportGlobals,
         initStaffPortal

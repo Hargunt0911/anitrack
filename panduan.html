@@ -344,15 +344,19 @@
                     <img src="./logo-anitrack.png" alt="AniTrack" />
                 </div>
                 <div style="flex:1;min-width:240px;">
-                    <div class="cover-badge">Buku Panduan Pengguna • Edisi Launching</div>
+                    <div class="cover-badge">Buku Panduan Pengguna • Edisi Terbaru</div>
                     <h1>ANITRACK — SMKN 4 MALANG</h1>
-                    <p>Panduan lengkap penggunaan Sistem Monitoring Daily Task, Materi Ajar, Project Tracker, Project Update per Tahapan, KPI Siswa, Rapor PDF, Notifikasi Push HP (FCM), dan WhatsApp Bot Jurusan Animasi.</p>
+                    <p>Panduan lengkap penggunaan Sistem Monitoring Daily Task, Materi Ajar, Project Tracker &amp; Schedule Timeline, Project Update per Tahapan, KPI Siswa, Rapor PDF, Galeri Karya Publik, Notifikasi Push HP (FCM), dan WhatsApp Bot Jurusan Animasi.</p>
                 </div>
             </div>
             <div class="cover-links">
                 <div class="cover-link-box">
                     <strong>🌐 Portal Web &amp; iPhone (Safari PWA)</strong>
                     <a href="https://anitrack.republikanimasi.my.id" target="_blank" rel="noopener">https://anitrack.republikanimasi.my.id</a>
+                </div>
+                <div class="cover-link-box">
+                    <strong>🎬 Galeri Karya Publik (Tanpa Login)</strong>
+                    <a href="https://anitrack.republikanimasi.my.id/karya.html" target="_blank" rel="noopener">https://anitrack.republikanimasi.my.id/karya.html</a>
                 </div>
                 <div class="cover-link-box">
                     <strong>📱 Unduh APK Android Resmi (Google Drive)</strong>
@@ -443,7 +447,9 @@
             <h3>1.3. Instalasi di iPhone / iPad (PWA Resmi Safari) &amp; Laptop/PC</h3>
             <ul>
                 <li><strong>iPhone/iPad:</strong> Buka <strong>Safari</strong> → kunjungi <code>https://anitrack.republikanimasi.my.id</code> → ketuk ikon <strong>Share</strong> (kotak panah ke atas) → pilih <strong>Tambahkan ke Layar Utama (Add to Home Screen)</strong> → <strong>Tambah</strong>.</li>
-                <li><strong>Laptop / PC:</strong> Langsung buka <code>https://anitrack.republikanimasi.my.id</code> di Chrome/Edge.</li>
+                <li><strong>Laptop / PC:</strong> Langsung buka <code>https://anitrack.republikanimasi.my.id</code> di Chrome/Edge. Fitur <strong>Export Excel (<code>.xlsx</code>)</strong> otomatis tersedia lengkap di tampilan Laptop/PC (disembunyikan di layar HP agar tampilan mobile tetap ringan &amp; bersih).</li>
+                <li><strong>Posisi Halaman Tetap Saat Refresh:</strong> Merefresh browser akan tetap mempertahankan tab/halaman terakhir yang sedang Anda buka (termasuk sub-tab Schedule Timeline).</li>
+                <li><strong>Galeri Karya Publik (Tanpa Login):</strong> Pengunjung umum, industri (DUDI), dan orang tua dapat melihat portofolio animasi terkurasi siswa di <code>https://anitrack.republikanimasi.my.id/karya.html</code>.</li>
                 <li><strong>Akun Saya &amp; Mode Gelap:</strong> Klik foto profil di kanan atas untuk mengganti foto profil, username, password, nomor WA, atau klik ikon <strong>🌙 / ☀️</strong> untuk ganti Mode Gelap/Terang.</li>
             </ul>
         </section>
@@ -475,7 +481,14 @@
                 <strong>🌟 Kejar Lencana Emas!</strong> Siswa yang menuntaskan tugas <strong>minimal 1 hari sebelum deadline (H-1 atau lebih awal)</strong> otomatis memperoleh <strong>🌟 Lencana Emas</strong> yang tercatat di Rapor PDF &amp; nilai sempurna Ketepatan Deadline KPI!
             </div>
 
-            <h3>2.4. Memantau Project Update per Tahapan</h3>
+            <h3>2.4. Schedule Timeline (Di Dalam Tab Project Tracker)</h3>
+            <ul>
+                <li>Pada bagian atas tab <strong>Project Tracker</strong>, pilih sub-tab <strong>📅 Schedule Timeline</strong> untuk melihat jadwal seluruh tugas project dalam bentuk grafik Gantt (<em>Mingguan</em> / <em>Bulanan</em>) lengkap dengan garis <em>Hari Ini</em>.</li>
+                <li><strong>Otomatis Mengikuti Laporan Siswa:</strong> Status tugas di Schedule Timeline otomatis berubah menjadi hijau begitu siswa klik <strong>Laporkan Tugas Selesai</strong> di sub-tab Daftar &amp; Pengumpulan (tidak perlu menunggu ACC guru untuk menandai telah lapor). Klik baris tugas untuk melihat catatan guru, status ACC/Revisi, serta rincian tahapan Sub-Konsentrasi.</li>
+                <li><strong>Export Excel Berwarna &amp; Cetak PDF:</strong> Di <strong>Laptop/PC</strong>, klik <strong>📊 Export Excel</strong> untuk mengunduh file <code>.xlsx</code> berformat rapi lengkap dengan KOP SMKN 4 Malang &amp; blok warna Gantt mingguan (<code>W1..Wn</code>), atau klik <strong>🖨️ PDF</strong> untuk mencetak jadwal bergrafik.</li>
+            </ul>
+
+            <h3>2.5. Memantau Project Update per Tahapan</h3>
             <p>Tab <strong>Project Update</strong> menampilkan status detail tiap tahapan produksi yang dikelompokkan per Tugas Project:</p>
             <p>
                 <span class="badge b-none">None</span> Belum mulai &nbsp;
@@ -484,7 +497,7 @@
                 <span class="badge b-done">Done</span> Selesai / Di-ACC PJ
             </p>
 
-            <h3>2.5. Jadwal Notifikasi Push HP Otomatis (Firebase FCM)</h3>
+            <h3>2.6. Jadwal Notifikasi Push HP Otomatis (Firebase FCM)</h3>
             <p>Selama APK Android terpasang dan izin notifikasi aktif, HP siswa tetap menerima pengingat <strong>walau aplikasi ditutup total &amp; layar terkunci</strong>:</p>
             <div class="table-wrap">
                 <table>
@@ -525,7 +538,7 @@
                 </table>
             </div>
             <div class="callout callout-info">
-                <strong>✨ AniBot AI — Mentor Animasi (Opsional sesuai Saklar Admin):</strong> Jika Admin Jurusan mengaktifkan akses siswa, tombol bulat <strong>✨ AniBot AI</strong> otomatis muncul di pojok kanan bawah untuk bertanya seputar Blender, After Effects, Adobe Animate, rigging, 12 prinsip animasi, maupun analisis screenshot karya (<strong>📷</strong>). <em>(Default: khusus Guru &amp; Admin; bila diaktifkan untuk siswa, kuota 15x/hari/siswa.)</em>
+                <strong>✨ Catatan Fitur AI (AniBot AI):</strong> Fitur mentor AI sementara dinonaktifkan oleh sekolah hingga jadwal pengaktifan berikutnya, agar siswa fokus penuh pada bimbingan guru, materi resmi, dan penyelesaian Schedule Timeline.
             </div>
         </section>
 
@@ -546,12 +559,12 @@
                 <li>Di tab <strong>Daily Task</strong>, pantau siapa yang sudah/belum setor jurnal harian dan berikan catatan singkat.</li>
             </ul>
 
-            <h3>3.2. Project Tracker &amp; Anotasi Coretan Revisi</h3>
+            <h3>3.2. Project Tracker, Schedule Timeline &amp; Anotasi Coretan Revisi</h3>
             <ul>
-                <li><strong>Tambah Tugas:</strong> Klik <strong>+ Tambah Tugas Project</strong> atau gunakan <strong>Download Template (.xlsx) → Import Excel</strong> untuk input massal.</li>
-                <li><strong>Review Setoran + AI Feedback:</strong> Buka tugas berstatus <em>Menunggu Review</em> → klik <strong>Buka Folder Drive Siswa</strong> → pilih status <strong>Selesai (ACC)</strong> atau <strong>Revisi</strong> → tulis catatan (atau cukup tulis poin singkat lalu klik <strong>✨ Rapikan dengan AI</strong> agar langsung tersusun sopan &amp; terstruktur) → <strong>Simpan</strong>.</li>
-                <li><strong>Coret Gambar Bukti:</strong> Jika siswa melampirkan bukti gambar, klik tombol <strong>Anotasi / Coret</strong> untuk menandai bagian yang perlu direvisi langsung di atas gambar.</li>
-                <li>Setiap penyimpanan status <strong>ACC / Revisi</strong> otomatis mengirim <strong>push notifikasi instan ke HP siswa</strong>.</li>
+                <li><strong>Tambah Tugas &amp; Import Excel (dengan Tanggal Mulai):</strong> Klik <strong>+ Tambah Tugas Project</strong> (bisa mengisi opsional <em>Tanggal Mulai</em> &amp; <em>Deadline</em>) atau gunakan <strong>📥 Format Excel → 📤 Import Excel</strong> yang sudah mendukung kolom <code>Tanggal Mulai (YYYY-MM-DD)</code> untuk mengatur panjang batang Gantt Schedule Timeline secara massal.</li>
+                <li><strong>Review Setoran:</strong> Buka tugas berstatus <em>Menunggu Review</em> → klik <strong>Buka Folder Drive Siswa</strong> → pilih status <strong>Selesai (ACC)</strong> atau <strong>Revisi</strong> → tulis catatan (dan gunakan tombol <strong>Anotasi / Coret</strong> jika siswa melampirkan bukti gambar) → <strong>Simpan</strong>. Setiap status <strong>ACC / Revisi</strong> otomatis mengirim push notifikasi instan ke HP siswa.</li>
+                <li><strong>Schedule Timeline Siswa &amp; Export Rekap Kelas (.xlsx):</strong> Buka sub-tab <strong>📅 Schedule Timeline Siswa</strong> untuk melihat progres lapor seluruh siswa bimbingan/kelas binaan. Klik nama siswa untuk membuka grafik Gantt-nya, atau (di Laptop/PC) klik <strong>📊 Export Rekap Kelas (.xlsx)</strong> untuk mengunduh matriks berwarna seluruh siswa × tugas dalam 2 sheet Excel rapi.</li>
+                <li><strong>Kurasi Galeri Karya Publik (<code>karya.html</code>):</strong> Klik tombol <strong>🎬 Showcase Karya</strong> untuk menambah, mengedit, atau mengubah status <strong>🌐 Publik / 📝 Draft</strong> karya terbaik siswa. Karya berstatus <strong>Publik</strong> otomatis tampil di halaman publik <code>karya.html</code> tanpa login.</li>
             </ul>
 
             <h3>3.3. Project Update (Khusus PJ Sub-Konsentrasi)</h3>
@@ -597,9 +610,9 @@
             <h3>4.3. Pengumuman Global, Backup Excel &amp; Pengaturan WA</h3>
             <ul>
                 <li><strong>📢 Pengumuman Global:</strong> Klik tombol <strong>Pengumuman</strong> di header atas → ketik pesan → simpan. Otomatis muncul sebagai banner portal <strong>dan</strong> terkirim sebagai push notifikasi instan ke seluruh HP Android terdaftar.</li>
-                <li><strong>Drive &amp; Backup Excel:</strong> Klik <strong>Export Full Backup (.xlsx)</strong> untuk mengunduh 1 file Excel berisi 7 sheet lengkap (<em>Ringkasan, KPI Siswa, Daily Task, Project Tracker, Project Update, Materi, Siswa &amp; Mentor</em>).</li>
-                <li><strong>Pengingat Pagi WA &amp; Balas Otomatis WA:</strong> Atur jam kirim pagi (default <code>07:00 WIB</code>), aktifkan mode <strong>Khusus Siswa Terlambat</strong> (hemat &amp; anti-spam), sunting template pesan, dan uji coba di kotak <strong>Simulasi Live</strong>.</li>
-                <li><strong>Saklar AniBot AI Siswa (ON/OFF):</strong> Buka tombol bulat <strong>✨ AniBot AI</strong> di pojok kanan bawah Portal Admin untuk mengaktifkan/mematikan akses AniBot di portal siswa kapan saja (default <strong>OFF — Khusus Guru &amp; Admin</strong>).</li>
+                <li><strong>Drive &amp; Backup Excel (Khusus Laptop/PC):</strong> Klik <strong>Export Full Backup (.xlsx)</strong> untuk mengunduh 1 file Excel berisi 7 sheet lengkap (<em>Ringkasan, KPI Siswa, Daily Task, Project Tracker, Project Update, Materi, Siswa &amp; Mentor</em>). Modul Excel kini memakai <em>lazy-load</em> (baru dimuat saat tombol Export/Import diklik) dan tombol Export disembunyikan pada layar HP agar akses mobile tetap cepat &amp; lapang.</li>
+                <li><strong>Pengingat Pagi WA &amp; Balas Otomatis WA:</strong> Atur jam kirim pagi (default <code>07:00 WIB</code>), aktifkan mode <strong>Khusus Siswa Terlambat</strong> (hemat &amp; anti-spam), sunting template pesan, dan uji coba di kotak <strong>Simulasi Live</strong>. Karena pengingat sudah otomatis via WA Bot &amp; Push Notif HP, Dashboard kini bebas tombol Ingatkan WA manual sehingga memuat 2× lebih banyak nama siswa.</li>
+                <li><strong>Kurasi Galeri Publik (<code>karya.html</code>):</strong> Admin &amp; Guru Pembimbing dapat mengkurasi (Tambah / Edit / Publik / Draft) karya unggulan siswa melalui modal <strong>🎬 Showcase Karya</strong>.</li>
             </ul>
         </section>
 

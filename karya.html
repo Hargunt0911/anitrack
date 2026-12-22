@@ -27,7 +27,7 @@
         };
     </script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./anitrack-core.js?v=20261222i"></script>
+    <script src="./anitrack-core.js?v=20261222k"></script>
     <style>
         body { font-family: 'Plus Jakarta Sans', sans-serif; }
         .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -413,7 +413,9 @@
                     let parsed = [];
                     if (data && data.value) {
                         const json = JSON.parse(data.value);
-                        if (Array.isArray(json)) parsed = json;
+                        if (Array.isArray(json)) {
+                            parsed = json.filter((it) => it && it.is_published !== false);
+                        }
                     }
                     allItems = parsed;
                 } catch (err) {

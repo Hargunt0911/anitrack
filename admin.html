@@ -16,8 +16,6 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="AniTrack" />
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -742,7 +740,7 @@
                             <p class="text-xs text-slate-500 mt-0.5">Pantau laporan harian semua siswa lintas kelas, berikan feedback, dan export rekap (.xlsx).</p>
                         </div>
                         <button onclick="switchTab('storage')"
-                            class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:border-[#0095FF] text-xs font-semibold text-[#1E293B] hover:text-[#0095FF] shadow-card transition cursor-pointer shrink-0">
+                            class="hidden md:inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:border-[#0095FF] text-xs font-semibold text-[#1E293B] hover:text-[#0095FF] shadow-card transition cursor-pointer shrink-0">
                             <span>Rekap .xlsx &amp; Sync Drive</span>
                         </button>
                     </div>
@@ -1300,7 +1298,7 @@
                             <div id="syncNowFeedback" class="text-xs font-semibold min-h-[1rem]"></div>
                         </div>
 
-                        <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-5 space-y-4">
+                        <div class="hidden md:block bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-5 space-y-4">
                             <div>
                                 <h3 class="text-base font-bold text-[#1E293B]">Download Export Excel (.xlsx)</h3>
                                 <p class="text-xs text-slate-500 mt-0.5">Unduh file Excel (<code>.xlsx</code>) siap buka untuk arsip lokal.</p>
@@ -1743,7 +1741,7 @@
         </nav>
     </div>
 
-    <script src="./anitrack-core.js?v=20261222j"></script>
+    <script src="./anitrack-core.js?v=20261222k"></script>
     <script>
         (function () {
             const A = window.AniTrack;
@@ -2509,8 +2507,10 @@
             }
 
             window.downloadPlottingTemplateXlsx = async function () {
-                if (!window.XLSX) {
-                    setPlottingStatus('Library Excel (SheetJS) belum siap. Coba muat ulang halaman.', true);
+                try {
+                    await A.ensureSheetJsLoaded();
+                } catch (err) {
+                    setPlottingStatus(err?.message || 'Library Excel (SheetJS) gagal dimuat. Periksa koneksi internet.', true);
                     return;
                 }
                 setPlottingStatus('Menyiapkan template Excel berisi seluruh siswa...');
@@ -2586,8 +2586,10 @@
             window.handlePlottingImportFile = async function (inp) {
                 const file = inp.files?.[0];
                 if (!file) return;
-                if (!window.XLSX) {
-                    setPlottingStatus('Library Excel (SheetJS) belum siap.', true);
+                try {
+                    await A.ensureSheetJsLoaded();
+                } catch (err) {
+                    setPlottingStatus(err?.message || 'Library Excel (SheetJS) gagal dimuat.', true);
                     inp.value = '';
                     return;
                 }

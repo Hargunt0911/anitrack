@@ -16,8 +16,6 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="AniTrack" />
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -976,7 +974,7 @@
                             </button>
                             <button id="stuProjViewTimelineBtn" type="button" onclick="setStudentProjectViewMode('timeline')"
                                 class="px-3.5 py-2 rounded-xl bg-[#F3F6FB] text-slate-600 hover:bg-[#EAF4FF] text-xs font-extrabold transition cursor-pointer">
-                                📅 Schedule Timeline &amp; Export Excel
+                                📅 Schedule Timeline<span class="hidden md:inline"> &amp; Export Excel</span>
                             </button>
                         </div>
                         <span class="text-[11px] text-slate-400 hidden sm:inline">Lapor tugas di Daftar → Timeline &amp; Export Excel terupdate otomatis</span>
@@ -1207,7 +1205,7 @@
         </nav>
     </div>
 
-    <script src="./anitrack-core.js?v=20261222j"></script>
+    <script src="./anitrack-core.js?v=20261222k"></script>
     <script>
             (function () {
                 const A = window.AniTrack;
