@@ -4684,18 +4684,190 @@
         return { total, doneCount, accCount, readyToTickCount, waitingAccCount, revisiCount, lateCount, pct, accPct };
     }
 
+    function buildInlineRowActionHtml(r, prefix, isStaff) {
+        const t = r.task;
+        if (isStaff) {
+            if (!r.isAcc) {
+                return `
+                    <div class="flex items-center justify-end gap-1.5">
+                        <button type="button" onclick="event.stopPropagation(); ${prefix}_accTask('${esc(t.id)}', this)"
+                            class="px-2.5 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap">
+                            ✅ ACC
+                        </button>
+                        <button type="button" onclick="event.stopPropagation(); ${prefix}_revisiTask('${esc(t.id)}')" title="Beri catatan revisi"
+                            class="px-2 py-1.5 rounded-lg bg-[#FFF0F4] hover:bg-[#E11D48] text-[#E11D48] hover:text-white border border-[#FECDD6] text-[11px] font-bold transition cursor-pointer">
+                            📝
+                        </button>
+                    </div>`;
+            }
+            return `
+                <div class="flex items-center justify-end gap-1">
+                    <span class="px-2 py-1 rounded-lg bg-[#DCFCE7] text-[#15803D] text-[10.5px] font-extrabold whitespace-nowrap" title="${r.isStudentDone ? 'Sudah dicentang selesai siswa' : 'Menunggu siswa klik Selesai'}">
+                        ${r.isStudentDone ? '✅ Selesai' : '🔓 ACC'}
+                    </span>
+                    <button type="button" onclick="event.stopPropagation(); ${prefix}_revisiTask('${esc(t.id)}')" title="Minta revisi"
+                        class="w-7 h-7 rounded-lg bg-[#FFF0F4] hover:bg-[#E11D48] text-[#E11D48] hover:text-white text-[11px] font-bold flex items-center justify-center transition cursor-pointer">📝</button>
+                    <button type="button" onclick="event.stopPropagation(); ${prefix}_revokeAcc('${esc(t.id)}', this)" title="Batalkan ACC (kunci kembali tombol Selesai siswa)"
+                        class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 text-[11px] font-bold flex items-center justify-center transition cursor-pointer">↩</button>
+                </div>`;
+        }
+
+        // Student actions
+        if (r.isAcc) {
+            if (r.isStudentDone) {
+                return `
+                    <button type="button" onclick="event.stopPropagation(); ${prefix}_openDetail('${esc(t.id)}')"
+                        class="w-full py-1.5 px-2.5 rounded-lg bg-[#DCFCE7] border border-[#86EFAC] text-[#15803D] text-[11px] font-extrabold text-center cursor-pointer hover:brightness-95 transition whitespace-nowrap">
+                        ✅ Selesai
+                    </button>`;
+            }
+            return `
+                <button type="button" onclick="event.stopPropagation(); ${prefix}_toggleStudentDone('${esc(t.id)}', true)"
+                    class="w-full py-1.5 px-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] font-extrabold shadow-xs transition cursor-pointer whitespace-nowrap">
+                    ✅ Tandai Selesai
+                </button>`;
+        }
+
+        const isWaiting = r.subStatus === 'menunggu_review';
+        const isRev = r.subStatus === 'revisi';
+        return `
+            <div class="flex items-center justify-end gap-1.5">
+                <button type="button" onclick="event.stopPropagation(); ${prefix}_setStudentStatus('${esc(t.id)}', '${isWaiting ? 'sedang_dikerjakan' : 'menunggu_review'}', this)"
+                    title="${isWaiting ? 'Sedang menunggu ACC guru (klik untuk ubah ke Dikerjakan)' : 'Ajukan tugas untuk di-ACC guru'}"
+                    class="px-2.5 py-1.5 rounded-lg border text-[10.5px] font-extrabold transition cursor-pointer whitespace-nowrap ${isWaiting ? 'bg-[#EAF4FF] text-[#0082E6] border-[#BAE6FD]' : (isRev ? 'bg-[#FFF0F4] hover:bg-[#E11D48] text-[#E11D48] hover:text-white border-[#FECDD6]' : 'bg-white hover:bg-[#EAF4FF] text-[#0082E6] border-[#CBE5FF]')}">
+                    ${isWaiting ? '⏳ Tunggu ACC' : (isRev ? '🔄 Ajukan Lagi' : '📤 Ajukan ACC')}
+                </button>
+                <button type="button" disabled title="Terkunci — tombol Selesai baru aktif setelah di-ACC Guru"
+                    class="px-2 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-400 text-[10.5px] font-bold cursor-not-allowed whitespace-nowrap">
+                    🔒 Selesai
+                </button>
+            </div>`;
+    }
+
+    function openTimelineTaskDetailModal(row, { prefix = 'stuTl', isStaff = false } = {}) {
+        if (!row?.task) return;
+        const t = row.task;
+        const stageM = TIMELINE_STAGE_META[t.pipeline_stage] || TIMELINE_STAGE_META.Production;
+        const cleanFb = stripFeedbackImageTags(row.sub?.mentor_feedback || '');
+        const pu = row.projUpdate;
+        const durDays = row.dueYmd ? Math.max(1, diffDaysYmd(row.startYmd, row.dueYmd) + 1) : 0;
+
+        let modal = document.getElementById('anitrackTimelineDetailModal');
+        if (modal) modal.remove();
+        modal = document.createElement('div');
+        modal.id = 'anitrackTimelineDetailModal';
+        modal.setAttribute('role', 'dialog');
+        modal.className = 'fixed inset-0 z-[85] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4';
+        modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+
+        let footerActionsHtml = '';
+        if (isStaff) {
+            footerActionsHtml = !row.isAcc ? `
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="document.getElementById('anitrackTimelineDetailModal')?.remove(); ${prefix}_accTask('${esc(t.id)}')"
+                        class="flex-1 py-2.5 px-4 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold cursor-pointer">
+                        ✅ ACC Tugas (Buka Kunci Selesai)
+                    </button>
+                    <button type="button" onclick="document.getElementById('anitrackTimelineDetailModal')?.remove(); ${prefix}_revisiTask('${esc(t.id)}')"
+                        class="py-2.5 px-4 rounded-xl bg-[#FFF0F4] hover:bg-[#E11D48] text-[#E11D48] hover:text-white border border-[#FECDD6] text-xs font-extrabold cursor-pointer">
+                        📝 Beri Revisi
+                    </button>
+                </div>` : `
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold text-[#15803D]">${row.isStudentDone ? '✅ Sudah ACC &amp; Dicentang Selesai Siswa' : '🔓 Sudah ACC (Menunggu Siswa Klik Selesai)'}</span>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="document.getElementById('anitrackTimelineDetailModal')?.remove(); ${prefix}_revisiTask('${esc(t.id)}')"
+                            class="px-3 py-2 rounded-xl bg-[#FFF0F4] text-[#E11D48] border border-[#FECDD6] text-xs font-bold cursor-pointer">📝 Revisi</button>
+                        <button type="button" onclick="document.getElementById('anitrackTimelineDetailModal')?.remove(); ${prefix}_revokeAcc('${esc(t.id)}')"
+                            class="px-3 py-2 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold cursor-pointer">↩️ Batal ACC</button>
+                    </div>
+                </div>`;
+        } else if (row.isAcc) {
+            footerActionsHtml = row.isStudentDone ? `
+                <div class="flex items-center justify-between gap-2 rounded-xl bg-[#DCFCE7] border border-[#86EFAC] px-3.5 py-2.5">
+                    <div>
+                        <div class="text-xs font-extrabold text-[#15803D]">✅ Sudah Ditandai Selesai</div>
+                        ${row.confirmedAt ? `<div class="text-[10.5px] text-[#15803D]/80">${esc(formatDateTime(row.confirmedAt))}</div>` : ''}
+                    </div>
+                    <button type="button" onclick="document.getElementById('anitrackTimelineDetailModal')?.remove(); ${prefix}_toggleStudentDone('${esc(t.id)}', false)"
+                        class="px-3 py-1.5 rounded-lg bg-white text-slate-600 border border-[#86EFAC] text-[11px] font-bold cursor-pointer">Batalkan</button>
+                </div>` : `
+                <button type="button" onclick="document.getElementById('anitrackTimelineDetailModal')?.remove(); ${prefix}_toggleStudentDone('${esc(t.id)}', true)"
+                    class="w-full py-2.5 px-4 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold shadow-xs cursor-pointer">
+                    🔓 Sudah ACC Guru — ✅ Klik Tandai Selesai
+                </button>`;
+        } else {
+            footerActionsHtml = `
+                <div class="space-y-2.5">
+                    <div>
+                        <label for="${prefix}_note_${esc(t.id)}" class="block text-[11px] font-bold text-slate-600 mb-1">Catatan Progres / Revisi untuk Guru (Opsional)</label>
+                        <input id="${prefix}_note_${esc(t.id)}" type="text" value="${esc(row.sub?.student_notes || '')}"
+                            placeholder="Contoh: File sudah di-upload ke folder Drive, revisi lighting beres..."
+                            class="w-full px-3.5 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                    </div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" onclick="${prefix}_setStudentStatus('${esc(t.id)}', 'belum_mulai', this, true)"
+                            class="py-2 rounded-xl border text-xs font-bold cursor-pointer ${row.subStatus === 'belum_mulai' ? 'bg-slate-200 text-slate-800 border-slate-300' : 'bg-[#FAFBFD] text-slate-500 border-[#E2E8F0]'}">⬜ Belum</button>
+                        <button type="button" onclick="${prefix}_setStudentStatus('${esc(t.id)}', 'sedang_dikerjakan', this, true)"
+                            class="py-2 rounded-xl border text-xs font-bold cursor-pointer ${row.subStatus === 'sedang_dikerjakan' ? 'bg-[#EEF2FF] text-[#4338CA] border-[#C7D2FE]' : 'bg-[#FAFBFD] text-slate-500 border-[#E2E8F0]'}">🔵 Kerjakan</button>
+                        <button type="button" onclick="${prefix}_setStudentStatus('${esc(t.id)}', 'menunggu_review', this, true)"
+                            class="py-2 rounded-xl border text-xs font-bold cursor-pointer ${row.subStatus === 'menunggu_review' ? 'bg-[#EAF4FF] text-[#0082E6] border-[#BAE6FD]' : 'bg-[#FAFBFD] text-[#0082E6] border-[#CBE5FF]'}">📤 Ajukan ACC</button>
+                    </div>
+                    <button type="button" disabled class="w-full py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 text-xs font-bold cursor-not-allowed">
+                        🔒 Selesai (Terkunci — Menunggu ACC Guru)
+                    </button>
+                </div>`;
+        }
+
+        modal.innerHTML = `
+            <div class="relative max-w-md w-full bg-white rounded-2xl overflow-hidden shadow-2xl border border-[#EDF1F7]">
+                <div class="px-5 py-3.5 border-b border-[#EDF1F7] bg-[#F7FAFF] flex items-start justify-between gap-3">
+                    <div class="min-w-0 space-y-1">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${stageM.pillCls}">${esc(t.pipeline_stage || 'Production')}</span>
+                            <span class="text-[11px] font-mono font-bold ${row.isLate ? 'text-[#E11D48]' : 'text-slate-500'}">
+                                ${row.hasCustomStart ? `${formatShortDayMonth(row.startYmd)} → ${formatDateOnly(row.dueYmd)} (${durDays} hr)` : `DL: ${row.dueYmd ? formatDateOnly(row.dueYmd) : '—'}`}
+                            </span>
+                        </div>
+                        <h3 class="text-sm font-extrabold text-[#1E293B] leading-snug">${esc(t.title)}</h3>
+                    </div>
+                    <button type="button" onclick="document.getElementById('anitrackTimelineDetailModal')?.remove()"
+                        class="w-8 h-8 rounded-lg bg-white border border-[#E2E8F0] text-slate-500 hover:text-[#E11D48] font-bold text-sm cursor-pointer shrink-0">✕</button>
+                </div>
+                <div class="p-5 space-y-3.5">
+                    ${t.description ? `<p class="text-xs text-slate-600 leading-relaxed">${esc(t.description)}</p>` : ''}
+                    ${(pu && pu.total > 0) ? `
+                        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11px] font-bold ${pu.revisi > 0 ? 'bg-[#FFF5F7] border-[#FECDD6] text-[#BE123C]' : (pu.done === pu.total ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]' : 'bg-[#FAFBFD] border-[#EDF1F7] text-slate-600')}">
+                            <span>📊 Project Update Subkon: ${pu.done}/${pu.total} Done (${pu.pct}%)${pu.revisi > 0 ? ` • ${pu.revisi} Revisi` : ''}</span>
+                            <button type="button" onclick="document.getElementById('anitrackTimelineDetailModal')?.remove(); switchTab('project-update')" class="underline text-[#0082E6] cursor-pointer">Buka</button>
+                        </div>` : ''}
+                    ${(isStaff && row.sub?.student_notes) ? `
+                        <div class="px-3 py-2 rounded-xl bg-[#F7FAFF] border border-[#CBE5FF] text-xs text-[#1E293B]">
+                            <strong>💬 Catatan Siswa:</strong> ${esc(row.sub.student_notes)}
+                        </div>` : ''}
+                    ${cleanFb ? `
+                        <div class="px-3 py-2 rounded-xl ${row.subStatus === 'revisi' ? 'bg-[#FFF5F7] border-[#FECDD6] text-[#BE123C]' : 'bg-[#FAFBFD] border-[#EDF1F7] text-slate-600'} border text-xs">
+                            <strong>Catatan Guru:</strong> ${esc(cleanFb)}
+                        </div>` : ''}
+                    <div class="pt-2 border-t border-[#EDF1F7]">
+                        ${footerActionsHtml}
+                    </div>
+                </div>
+            </div>`;
+        document.body.appendChild(modal);
+    }
+
     function buildAccScheduleGanttHtml(rows = [], opts = {}) {
-        const { scale = 'weekly', stageFilter = '', prefix = 'stuTl' } = opts;
+        const { scale = 'weekly', stageFilter = '', prefix = 'stuTl', isStaff = false } = opts;
         const todayYmd = getJakartaYmd(new Date());
         const todayMs = parseYmdUtcMs(todayYmd);
         const filtered = (rows || []).filter((r) => !stageFilter || r.task.pipeline_stage === stageFilter);
 
         if (!filtered.length) {
             return `
-                <div class="bg-white border border-dashed border-[#CBD5E1] rounded-2xl p-8 text-center space-y-2">
-                    <div class="text-2xl">📅</div>
-                    <div class="text-sm font-extrabold text-[#1E293B]">Belum Ada Tugas Project pada Filter Ini</div>
-                    <p class="text-xs text-slate-500 max-w-md mx-auto">Schedule Timeline otomatis menampilkan daftar tugas &amp; deadline yang disetting oleh Guru di Project Tracker.</p>
+                <div class="bg-white border border-dashed border-[#CBD5E1] rounded-2xl p-10 text-center space-y-1.5">
+                    <div class="text-sm font-extrabold text-[#1E293B]">Belum Ada Tugas Project</div>
+                    <p class="text-xs text-slate-400">Tugas &amp; deadline yang dibuat guru di Project Tracker akan otomatis tampil di sini.</p>
                 </div>`;
         }
 
@@ -4729,13 +4901,7 @@
                 const m = cur.getUTCMonth();
                 const startC = Date.UTC(y, m, 1);
                 const endC = Date.UTC(y, m + 1, 1);
-                columns.push({
-                    label: `${monthShort[m]} ${y}`,
-                    sub: `${Math.round((endC - startC) / 86400000)} hr`,
-                    startMs: startC,
-                    endMs: endC,
-                    minPx: 120
-                });
+                columns.push({ label: `${monthShort[m]} ${y}`, sub: '', startMs: startC, endMs: endC, minPx: 112 });
                 cur = new Date(endC);
             }
         } else {
@@ -4755,7 +4921,7 @@
                     sub: `${formatShortDayMonth(startLbl)}–${formatShortDayMonth(endLbl)}`,
                     startMs: startC,
                     endMs: endC,
-                    minPx: 96
+                    minPx: 90
                 });
             }
         }
@@ -4771,14 +4937,14 @@
             return `
                 <div style="width:${wPct.toFixed(4)}%;" class="shrink-0 border-r border-[#EDF1F7] last:border-r-0 px-1.5 py-2 text-center ${isCurrentCol ? 'bg-[#EFF6FF]' : 'bg-[#FAFBFD]'}">
                     <div class="text-[11px] font-extrabold ${isCurrentCol ? 'text-[#0082E6]' : 'text-[#1E293B]'} leading-tight">${esc(c.label)}</div>
-                    <div class="text-[9.5px] font-mono text-slate-400 leading-tight mt-0.5 truncate">${esc(c.sub)}</div>
+                    ${c.sub ? `<div class="text-[9.5px] font-mono text-slate-400 leading-tight mt-0.5 truncate">${esc(c.sub)}</div>` : ''}
                 </div>`;
         }).join('');
 
         const gridLinesHtml = columns.map((c) => {
             const wPct = ((c.endMs - c.startMs) / totalSpanMs) * 100;
             const isCurrentCol = todayMs >= c.startMs && todayMs < c.endMs;
-            return `<div style="width:${wPct.toFixed(4)}%;" class="h-full shrink-0 border-r border-[#F1F5F9] last:border-r-0 ${isCurrentCol ? 'bg-[#EFF6FF]/45' : ''}"></div>`;
+            return `<div style="width:${wPct.toFixed(4)}%;" class="h-full shrink-0 border-r border-[#F1F5F9] last:border-r-0 ${isCurrentCol ? 'bg-[#EFF6FF]/40' : ''}"></div>`;
         }).join('');
 
         const rowsHtml = filtered.map((r) => {
@@ -4789,65 +4955,108 @@
             const leftPct = pctAt(sMs);
             const rightPct = pctAt(eMs);
             const widthPct = Math.max(4, rightPct - leftPct);
-            const jumpAttr = `onclick="document.getElementById('${prefix}_card_${esc(t.id)}')?.scrollIntoView({behavior:'smooth',block:'center'})"`;
+            const pu = r.projUpdate;
+            const detailClick = `onclick="${prefix}_openDetail('${esc(t.id)}')"`;
 
             return `
-                <div class="flex border-b border-[#F1F5F9] last:border-b-0 hover:bg-[#F8FBFF]/70 transition">
-                    <div ${jumpAttr} class="w-[215px] sm:w-[260px] shrink-0 px-3 py-2.5 border-r border-[#EDF1F7] sticky left-0 z-20 bg-white cursor-pointer hover:bg-[#F4F8FF]">
-                        <div class="flex items-start gap-1.5 min-w-0">
+                <div class="flex border-b border-[#F1F5F9] last:border-b-0 hover:bg-[#F8FBFF]/60 transition">
+                    <div ${detailClick} class="w-[210px] sm:w-[245px] shrink-0 px-3.5 py-2.5 border-r border-[#EDF1F7] sticky left-0 z-20 bg-white cursor-pointer hover:bg-[#F4F8FF]">
+                        <div class="flex items-start gap-2 min-w-0">
                             <span class="w-2 h-2 rounded-full mt-1.5 shrink-0" style="background:${stageM.dot};"></span>
                             <div class="min-w-0 flex-1">
                                 <div class="text-xs font-extrabold text-[#1E293B] truncate" title="${esc(t.title)}">${esc(t.title)}</div>
-                                <div class="flex flex-wrap items-center gap-1 mt-0.5 text-[10px]">
-                                    <span class="font-mono font-bold ${r.isLate ? 'text-[#E11D48]' : 'text-slate-500'}">${r.hasCustomStart ? `${formatShortDayMonth(r.startYmd)}–${formatShortDayMonth(r.dueYmd)}` : `DL: ${r.dueYmd ? formatShortDayMonth(r.dueYmd) : '—'}`}</span>
-                                    ${r.isLate ? '<span class="px-1.5 rounded bg-[#FFF0F4] text-[#E11D48] font-extrabold">TELAT</span>' : ''}
-                                    ${r.isStudentDone ? '<span class="px-1.5 rounded bg-[#DCFCE7] text-[#15803D] font-extrabold">✅ Selesai</span>' : (r.isAcc ? '<span class="px-1.5 rounded bg-[#E2F5F2] text-[#0F766E] font-extrabold">🔓 ACC</span>' : '<span class="px-1.5 rounded bg-slate-100 text-slate-500 font-bold">🔒 Belum ACC</span>')}
+                                <div class="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-400">
+                                    <span class="font-mono font-semibold ${r.isLate ? 'text-[#E11D48]' : ''}">${r.hasCustomStart ? `${formatShortDayMonth(r.startYmd)}–${formatShortDayMonth(r.dueYmd)}` : `DL ${r.dueYmd ? formatShortDayMonth(r.dueYmd) : '—'}`}</span>
+                                    ${r.isLate ? '<span class="text-[#E11D48] font-extrabold">• Telat</span>' : ''}
+                                    ${(pu && pu.total > 0 && pu.hasData) ? `<span class="font-semibold ${pu.revisi > 0 ? 'text-[#E11D48]' : 'text-slate-400'}">• ${pu.done}/${pu.total}</span>` : ''}
                                 </div>
                             </div>
                         </div>
                     </div>
-                    <div class="relative flex-1 min-h-[54px] flex items-center" style="min-width:${totalTrackMinPx}px;">
+                    <div ${detailClick} class="relative flex-1 min-h-[52px] flex items-center cursor-pointer" style="min-width:${totalTrackMinPx}px;">
                         <div class="absolute inset-0 flex pointer-events-none">${gridLinesHtml}</div>
-                        <div class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-[#E11D48]/75 z-10" style="left:${todayPct.toFixed(2)}%;"></div>
-                        <button type="button" ${jumpAttr}
-                            title="${esc(t.title)} • Deadline: ${r.dueYmd ? formatDateOnly(r.dueYmd) : '-'} • ${esc(r.stateLabel)}"
-                            class="absolute z-[12] h-7 rounded-lg overflow-hidden shadow-xs border border-black/10 text-left cursor-pointer hover:brightness-105 transition"
+                        <div class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-[#E11D48]/70 z-10" style="left:${todayPct.toFixed(2)}%;"></div>
+                        <div title="${esc(t.title)} • ${esc(r.stateLabel)} (klik untuk detail)"
+                            class="absolute z-[12] h-6 rounded-md overflow-hidden border border-black/10 transition hover:brightness-105"
                             style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;background:${r.barColor}2B;">
-                            <div class="absolute inset-y-0 left-0 rounded-l-lg transition-all" style="width:${r.barPct}%;background:${r.fillColor};"></div>
-                            <div class="relative z-10 h-full px-2 flex items-center justify-between gap-1 text-[10px] font-extrabold ${r.barPct >= 35 ? 'text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]' : 'text-[#1E293B]'}">
+                            <div class="absolute inset-y-0 left-0" style="width:${r.barPct}%;background:${r.fillColor};"></div>
+                            <div class="relative z-10 h-full px-2 flex items-center text-[10px] font-extrabold ${r.barPct >= 35 ? 'text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.4)]' : 'text-[#1E293B]'}">
                                 <span class="truncate">${esc(r.stateShort)}</span>
                             </div>
-                        </button>
+                        </div>
+                    </div>
+                    <div class="w-[175px] sm:w-[195px] shrink-0 px-2.5 py-2 border-l border-[#EDF1F7] sticky right-0 z-20 bg-white flex items-center justify-end">
+                        ${buildInlineRowActionHtml(r, prefix, isStaff)}
                     </div>
                 </div>`;
         }).join('');
 
         return `
             <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card overflow-hidden">
-                <div class="px-4 py-2.5 border-b border-[#EDF1F7] bg-[#F7FAFF] flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
-                    <div class="flex flex-wrap items-center gap-2 font-bold">
-                        <span class="px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">● Selesai (ACC)</span>
-                        <span class="px-2 py-0.5 rounded bg-[#E2F5F2] text-[#0F766E]">● Sudah ACC</span>
-                        <span class="px-2 py-0.5 rounded bg-[#EAF4FF] text-[#0082E6]">● Menunggu ACC</span>
-                        <span class="px-2 py-0.5 rounded bg-[#FFF0F4] text-[#E11D48]">● Revisi / Telat</span>
-                        <span class="px-2 py-0.5 rounded bg-[#FFF0F4] text-[#E11D48]">│ Hari Ini (${formatShortDayMonth(todayYmd)})</span>
-                    </div>
-                    <span class="text-slate-400">Klik baris/batang jadwal untuk lompat ke tombol status</span>
-                </div>
                 <div class="overflow-x-auto anitrack-xscroll">
                     <div class="min-w-full inline-block align-middle">
                         <div class="flex border-b border-[#EDF1F7] bg-[#FAFBFD]">
-                            <div class="w-[215px] sm:w-[260px] shrink-0 px-3 py-2 border-r border-[#EDF1F7] text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 sticky left-0 z-20 bg-[#FAFBFD] flex items-center">
-                                Tugas Project &amp; Deadline Guru
+                            <div class="w-[210px] sm:w-[245px] shrink-0 px-3.5 py-2.5 border-r border-[#EDF1F7] text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400 sticky left-0 z-20 bg-[#FAFBFD] flex items-center">
+                                Tugas Project
                             </div>
                             <div class="relative flex flex-1" style="min-width:${totalTrackMinPx}px;">
                                 ${colHeadersHtml}
                                 <div class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-[#E11D48] z-10" style="left:${todayPct.toFixed(2)}%;"></div>
                             </div>
+                            <div class="w-[175px] sm:w-[195px] shrink-0 px-3 py-2.5 border-l border-[#EDF1F7] text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400 sticky right-0 z-20 bg-[#FAFBFD] flex items-center justify-end">
+                                ${isStaff ? 'ACC Guru' : 'Status / Selesai'}
+                            </div>
                         </div>
                         ${rowsHtml}
                     </div>
                 </div>
+                <div class="px-4 py-2 border-t border-[#F1F5F9] bg-[#FAFBFD] flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-400">
+                    <div class="flex flex-wrap items-center gap-3 font-semibold">
+                        <span class="text-[#15803D]">● Selesai</span>
+                        <span class="text-[#0F766E]">● Sudah ACC</span>
+                        <span class="text-[#0082E6]">● Tunggu ACC</span>
+                        <span class="text-[#E11D48]">● Revisi/Telat</span>
+                        <span class="text-[#E11D48]">│ Hari Ini (${formatShortDayMonth(todayYmd)})</span>
+                    </div>
+                    <span>Klik nama tugas atau batang jadwal untuk detail &amp; catatan</span>
+                </div>
+            </div>`;
+    }
+
+    function buildCompactTimelineListHtml(rows = [], opts = {}) {
+        const { stageFilter = '', prefix = 'stuTl', isStaff = false } = opts;
+        const filtered = (rows || []).filter((r) => !stageFilter || r.task.pipeline_stage === stageFilter);
+        if (!filtered.length) {
+            return `
+                <div class="bg-white border border-dashed border-[#CBD5E1] rounded-2xl p-8 text-center text-xs text-slate-400">
+                    Belum ada tugas project pada tahap ini.
+                </div>`;
+        }
+        return `
+            <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card divide-y divide-[#F1F5F9] overflow-hidden">
+                ${filtered.map((r) => {
+                    const t = r.task;
+                    const stageM = TIMELINE_STAGE_META[t.pipeline_stage] || TIMELINE_STAGE_META.Production;
+                    const pu = r.projUpdate;
+                    return `
+                        <div onclick="${prefix}_openDetail('${esc(t.id)}')" class="p-3.5 hover:bg-[#F8FBFF] transition cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div class="flex items-start gap-2.5 min-w-0">
+                                <span class="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0" style="background:${stageM.dot};"></span>
+                                <div class="min-w-0">
+                                    <div class="text-sm font-extrabold text-[#1E293B] leading-snug">${esc(t.title)}</div>
+                                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[11px] text-slate-500">
+                                        <span class="font-mono font-semibold ${r.isLate ? 'text-[#E11D48]' : ''}">${r.hasCustomStart ? `${formatShortDayMonth(r.startYmd)}–${formatDateOnly(r.dueYmd)}` : `DL ${r.dueYmd ? formatDateOnly(r.dueYmd) : '—'}`}</span>
+                                        ${r.isLate ? '<span class="text-[#E11D48] font-extrabold">• Telat</span>' : ''}
+                                        ${r.subStatus === 'revisi' ? `<span class="text-[#E11D48] font-extrabold">• Revisi ke-${Number(r.sub?.revision_count || 1)}</span>` : ''}
+                                        ${(pu && pu.total > 0 && pu.hasData) ? `<span class="text-slate-400">• Subkon ${pu.done}/${pu.total}</span>` : ''}
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="shrink-0 self-end sm:self-center">
+                                ${buildInlineRowActionHtml(r, prefix, isStaff)}
+                            </div>
+                        </div>`;
+                }).join('')}
             </div>`;
     }
 
@@ -4910,247 +5119,66 @@
     }
 
     function renderAccTimelineWorkspaceHtml({ prefix, student, rows = [], uiState = {}, isStaff = false }) {
-        const todayYmd = getJakartaYmd(new Date());
         const m = computeTimelineMetrics(rows);
         const scale = uiState.scale || 'weekly';
         const stageFilter = uiState.stageFilter || '';
-        const viewMode = uiState.viewMode || 'both';
-        const filtered = (rows || []).filter((r) => !stageFilter || r.task.pipeline_stage === stageFilter);
+        const defaultMode = (global.innerWidth && global.innerWidth < 768) ? 'list' : 'gantt';
+        const viewMode = uiState.viewMode || defaultMode;
 
-        const readyBannerHtml = (!isStaff && m.readyToTickCount > 0) ? `
-            <div class="rounded-2xl border border-[#86EFAC] bg-[#F0FDF4] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div class="flex items-center gap-2.5">
-                    <span class="text-xl shrink-0">🔓</span>
-                    <div>
-                        <div class="text-xs sm:text-sm font-extrabold text-[#15803D]">Ada ${m.readyToTickCount} tugas sudah di-ACC Guru!</div>
-                        <div class="text-[11px] text-slate-600">Gembok sudah terbuka — silakan klik tombol <strong>✅ Tandai Selesai</strong> pada tugas tersebut di bawah.</div>
-                    </div>
-                </div>
+        const readyStripHtml = (!isStaff && m.readyToTickCount > 0) ? `
+            <div class="rounded-xl border border-[#86EFAC] bg-[#F0FDF4] px-4 py-2.5 flex items-center gap-2 text-xs font-bold text-[#15803D]">
+                <span>🔓</span>
+                <span>Ada <strong>${m.readyToTickCount} tugas</strong> sudah di-ACC Guru — klik <strong>✅ Tandai Selesai</strong> di baris tugas bawah.</span>
             </div>` : '';
 
-        const ganttHtml = (viewMode === 'both' || viewMode === 'gantt')
-            ? buildAccScheduleGanttHtml(rows, { scale, stageFilter, prefix })
-            : '';
-
-        const cardsHtml = (viewMode === 'both' || viewMode === 'cards') ? `
-            <div class="space-y-3">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h3 class="text-sm font-extrabold text-[#1E293B]">📋 Daftar Tugas &amp; Status Penyelesaian (${filtered.length})</h3>
-                    <span class="text-[11px] text-slate-400">${isStaff ? 'Klik ✅ ACC Tugas untuk membuka gembok tombol Selesai di akun siswa' : 'Tombol ✅ Selesai hanya bisa diklik setelah tugas di-ACC oleh Guru'}</span>
-                </div>
-                ${filtered.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                    ${filtered.map((r) => {
-                        const t = r.task;
-                        const stageM = TIMELINE_STAGE_META[t.pipeline_stage] || TIMELINE_STAGE_META.Production;
-                        const daysLeft = r.dueYmd ? diffDaysYmd(todayYmd, r.dueYmd) : null;
-                        const dlBadge = r.isStudentDone
-                            ? `<span class="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10px] font-extrabold">✅ Tuntas</span>`
-                            : (r.isLate
-                                ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#E11D48] text-[10px] font-extrabold">🔴 Telat ${Math.abs(daysLeft)} hr</span>`
-                                : (daysLeft !== null && daysLeft <= 2
-                                    ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF6D6] text-[#B45309] text-[10px] font-extrabold">⏰ H-${daysLeft}</span>`
-                                    : (daysLeft !== null ? `<span class="px-2 py-0.5 rounded-full bg-[#F3F6FB] text-slate-500 text-[10px] font-bold">Sisa ${daysLeft} hr</span>` : '')));
-                        const cleanFb = stripFeedbackImageTags(r.sub?.mentor_feedback || '');
-
-                        let actionBarHtml = '';
-                        if (isStaff) {
-                            actionBarHtml = `
-                                <div class="flex flex-wrap items-center gap-2 pt-2.5 border-t border-[#F1F5F9]">
-                                    ${!r.isAcc ? `
-                                        <button type="button" onclick="${prefix}_accTask('${esc(t.id)}', this)"
-                                            class="flex-1 py-2 px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold shadow-xs transition cursor-pointer">
-                                            ✅ ACC Tugas (Buka Kunci Selesai)
-                                        </button>
-                                        <button type="button" onclick="${prefix}_revisiTask('${esc(t.id)}')"
-                                            class="py-2 px-3 rounded-xl bg-[#FFF0F4] hover:bg-[#E11D48] text-[#E11D48] hover:text-white border border-[#FECDD6] text-xs font-extrabold transition cursor-pointer">
-                                            📝 Revisi
-                                        </button>` : `
-                                        <span class="flex-1 py-2 px-3 rounded-xl bg-[#DCFCE7] border border-[#86EFAC] text-[#15803D] text-xs font-extrabold text-center">
-                                            ${r.isStudentDone ? '✅ ACC &amp; Sudah Dicentang Selesai Siswa' : '🔓 Sudah ACC (Menunggu Siswa Klik Selesai)'}
-                                        </span>
-                                        <button type="button" onclick="${prefix}_revisiTask('${esc(t.id)}')"
-                                            class="py-2 px-3 rounded-xl bg-[#FFF0F4] hover:bg-[#E11D48] text-[#E11D48] hover:text-white border border-[#FECDD6] text-xs font-bold transition cursor-pointer">
-                                            📝 Revisi
-                                        </button>
-                                        <button type="button" onclick="${prefix}_revokeAcc('${esc(t.id)}', this)"
-                                            class="py-2 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold transition cursor-pointer" title="Kunci kembali status selesai siswa">
-                                            ↩️ Batal ACC
-                                        </button>`}
-                                </div>`;
-                        } else if (r.isAcc) {
-                            actionBarHtml = `
-                                <div class="space-y-2 pt-2.5 border-t border-[#F1F5F9]">
-                                    ${r.isStudentDone ? `
-                                        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#DCFCE7] border border-[#86EFAC] px-3.5 py-2.5">
-                                            <div>
-                                                <div class="text-xs font-extrabold text-[#15803D]">✅ Tugas Sudah Ditandai Selesai</div>
-                                                ${r.confirmedAt ? `<div class="text-[10px] text-[#15803D]/80">Dicentang: ${esc(formatDateTime(r.confirmedAt))}</div>` : ''}
-                                            </div>
-                                            <button type="button" onclick="${prefix}_toggleStudentDone('${esc(t.id)}', false)"
-                                                class="px-2.5 py-1 rounded-lg bg-white/80 hover:bg-white text-[10.5px] font-bold text-slate-600 border border-[#86EFAC] cursor-pointer">
-                                                Batalkan
-                                            </button>
-                                        </div>` : `
-                                        <button type="button" onclick="${prefix}_toggleStudentDone('${esc(t.id)}', true)"
-                                            class="w-full py-2.5 px-4 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold shadow-sm transition cursor-pointer flex items-center justify-center gap-2">
-                                            <span>🔓 Sudah ACC Guru —</span>
-                                            <span>✅ Klik Tandai Selesai</span>
-                                        </button>`}
-                                </div>`;
-                        } else {
-                            actionBarHtml = `
-                                <div class="space-y-2 pt-2.5 border-t border-[#F1F5F9]">
-                                    <input id="${prefix}_note_${esc(t.id)}" type="text" value="${esc(r.sub?.student_notes || '')}"
-                                        placeholder="Catatan progres / revisi untuk guru (opsional)..."
-                                        class="w-full px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-[11.5px] text-[#1E293B] placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#0095FF]" />
-                                    <div class="grid grid-cols-3 gap-1.5">
-                                        <button type="button" onclick="${prefix}_setStudentStatus('${esc(t.id)}', 'belum_mulai', this)"
-                                            class="py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer ${r.subStatus === 'belum_mulai' ? 'bg-slate-200 text-slate-800 border-slate-300 ring-2 ring-slate-300/60' : 'bg-[#FAFBFD] text-slate-500 border-[#EDF1F7] hover:bg-slate-100'}">
-                                            ⬜ Belum
-                                        </button>
-                                        <button type="button" onclick="${prefix}_setStudentStatus('${esc(t.id)}', 'sedang_dikerjakan', this)"
-                                            class="py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer ${r.subStatus === 'sedang_dikerjakan' ? 'bg-[#EEF2FF] text-[#4338CA] border-[#C7D2FE] ring-2 ring-[#6366F1]/40' : 'bg-[#FAFBFD] text-slate-500 border-[#EDF1F7] hover:bg-[#EEF2FF]/60'}">
-                                            🔵 Kerjakan
-                                        </button>
-                                        <button type="button" onclick="${prefix}_setStudentStatus('${esc(t.id)}', 'menunggu_review', this)"
-                                            class="py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer ${r.subStatus === 'menunggu_review' ? 'bg-[#EAF4FF] text-[#0082E6] border-[#BAE6FD] ring-2 ring-[#0095FF]/40' : 'bg-[#FAFBFD] text-slate-500 border-[#EDF1F7] hover:bg-[#EAF4FF]/60'}">
-                                            📤 Ajukan ACC
-                                        </button>
-                                    </div>
-                                    <button type="button" disabled
-                                        title="Tombol Selesai terkunci karena tugas ini belum di-ACC oleh Guru Pembimbing"
-                                        class="w-full py-2 px-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 text-[11.5px] font-extrabold cursor-not-allowed flex items-center justify-center gap-1.5">
-                                        <span>🔒</span>
-                                        <span>Selesai (Terkunci — Belum ACC Guru)</span>
-                                    </button>
-                                </div>`;
-                        }
-
-                        const pu = r.projUpdate;
-                        const projUpdateStripHtml = (pu && pu.total > 0) ? `
-                            <div class="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold ${pu.revisi > 0 ? 'bg-[#FFF5F7] border-[#FECDD6] text-[#BE123C]' : (pu.done === pu.total ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]' : (pu.wip > 0 || pu.done > 0 ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#9A6F00]' : 'bg-[#FAFBFD] border-[#EDF1F7] text-slate-500'))}">
-                                <span>📊 Tahapan Subkon: ${pu.done}/${pu.total} Done (${pu.pct}%)${pu.revisi > 0 ? ` • ${pu.revisi} Revisi` : (pu.wip > 0 ? ` • ${pu.wip} WIP` : '')}</span>
-                                <button type="button" onclick="switchTab('project-update')" class="underline text-[10px] font-extrabold cursor-pointer opacity-85 hover:opacity-100">Lihat</button>
-                            </div>` : '';
-
-                        const durDays = r.dueYmd ? Math.max(1, diffDaysYmd(r.startYmd, r.dueYmd) + 1) : 0;
-
-                        return `
-                            <div id="${prefix}_card_${esc(t.id)}" class="bg-white border ${r.isStudentDone ? 'border-[#86EFAC]' : (r.isLate || r.subStatus === 'revisi' ? 'border-[#FECDD6]' : (r.isAcc ? 'border-[#6EE7B7]' : 'border-[#EDF1F7]'))} rounded-2xl shadow-card p-4 flex flex-col justify-between gap-3">
-                                <div class="space-y-2">
-                                    <div class="flex flex-wrap items-center justify-between gap-1.5">
-                                        <div class="flex flex-wrap items-center gap-1.5">
-                                            <span class="px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${stageM.pillCls}">${esc(t.pipeline_stage || 'Production')}</span>
-                                            ${dlBadge}
-                                        </div>
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${r.isAcc ? 'bg-[#DCFCE7] text-[#15803D]' : (r.subStatus === 'revisi' ? 'bg-[#FFF0F4] text-[#E11D48]' : (r.subStatus === 'menunggu_review' ? 'bg-[#EAF4FF] text-[#0082E6]' : 'bg-slate-100 text-slate-500'))}">
-                                            ${r.isAcc ? '🔓 ACC Guru' : (r.subStatus === 'revisi' ? `🔴 Revisi ke-${Number(r.sub?.revision_count || 1)}` : (r.subStatus === 'menunggu_review' ? '📤 Menunggu ACC' : '🔒 Belum ACC'))}
-                                        </span>
-                                    </div>
-                                    <div>
-                                        <div class="text-sm font-extrabold text-[#1E293B] leading-snug">${esc(t.title)}</div>
-                                        <div class="text-[11px] font-mono font-bold ${r.isLate ? 'text-[#E11D48]' : 'text-slate-500'} mt-0.5">
-                                            ${r.hasCustomStart
-                                                ? `📅 ${formatDateOnly(r.startYmd)} → ${formatDateOnly(r.dueYmd)} <span class="font-sans font-normal text-slate-400">(${durDays} hr)</span>`
-                                                : `📅 Deadline Guru: ${r.dueYmd ? formatDateOnly(r.dueYmd) : 'Belum diatur'}`}
-                                        </div>
-                                        ${t.description ? `<p class="text-[11.5px] text-slate-500 mt-1 line-clamp-2">${esc(t.description)}</p>` : ''}
-                                    </div>
-                                    ${projUpdateStripHtml}
-                                    ${(isStaff && r.sub?.student_notes) ? `
-                                        <div class="px-3 py-2 rounded-xl bg-[#F7FAFF] border border-[#CBE5FF] text-[#1E293B] text-[11px]">
-                                            <strong>💬 Catatan Siswa:</strong> ${esc(r.sub.student_notes)}
-                                        </div>` : ''}
-                                    ${cleanFb ? `
-                                        <div class="px-3 py-2 rounded-xl ${r.subStatus === 'revisi' ? 'bg-[#FFF5F7] border-[#FECDD6] text-[#BE123C]' : 'bg-[#FAFBFD] border-[#EDF1F7] text-slate-600'} border text-[11px]">
-                                            <strong>Catatan Guru:</strong> ${esc(cleanFb)}
-                                        </div>` : ''}
-                                </div>
-                                ${actionBarHtml}
-                            </div>`;
-                    }).join('')}
-                </div>` : `
-                    <div class="bg-white border border-[#EDF1F7] rounded-2xl p-8 text-center text-xs text-slate-400">
-                        Belum ada tugas project yang disetting guru untuk tahap ini.
-                    </div>`}
-            </div>` : '';
+        const mainBodyHtml = viewMode === 'list'
+            ? buildCompactTimelineListHtml(rows, { stageFilter, prefix, isStaff })
+            : buildAccScheduleGanttHtml(rows, { scale, stageFilter, prefix, isStaff });
 
         return `
-            <div class="space-y-4">
-                <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-4 sm:p-5 space-y-4">
-                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                        <div class="space-y-1 min-w-0">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <span class="px-2.5 py-0.5 rounded-full bg-[#EAF4FF] text-[#0082E6] text-[10.5px] font-extrabold uppercase tracking-wider">Schedule Timeline</span>
-                                <span class="px-2.5 py-0.5 rounded-full bg-[#F3F6FB] text-slate-600 text-[10.5px] font-bold">${esc(student?.sub_concentration || 'Animasi Umum')}</span>
-                            </div>
-                            <h2 class="text-lg sm:text-xl font-extrabold text-[#1E293B] truncate">
-                                ${isStaff ? `Schedule Timeline: ${esc(student?.full_name || 'Siswa')}` : 'Schedule Timeline Tugas Project Saya'}
+            <div class="space-y-3.5">
+                <!-- Single Compact Header + Controls (No Duplicate KPIs) -->
+                <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div class="min-w-0 space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h2 class="text-base sm:text-lg font-extrabold text-[#1E293B] truncate">
+                                ${isStaff ? `Schedule Timeline — ${esc(student?.full_name || 'Siswa')}` : 'Schedule Timeline'}
                             </h2>
-                            <p class="text-xs text-slate-500">
-                                Deadline otomatis mengikuti settingan tugas project dari guru. Tombol <strong>✅ Selesai</strong> hanya bisa dipencet setelah tugas <strong>di-ACC oleh Guru Pembimbing</strong>.
-                            </p>
+                            <span class="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[11px] font-extrabold font-mono">${m.doneCount}/${m.total} Selesai</span>
+                            <span class="px-2 py-0.5 rounded-full bg-[#F3F6FB] text-slate-600 text-[11px] font-bold font-mono">${m.accCount} ACC</span>
+                            ${m.waitingAccCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#EAF4FF] text-[#0082E6] text-[11px] font-bold">📤 ${m.waitingAccCount} Tunggu ACC</span>` : ''}
+                            ${m.lateCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#E11D48] text-[11px] font-bold">🔴 ${m.lateCount} Telat</span>` : ''}
                         </div>
-                        <div class="flex flex-wrap items-center gap-2 shrink-0">
-                            <button type="button" onclick="${prefix}_printPdf()"
-                                class="px-3.5 py-2 rounded-xl bg-[#F3F6FB] hover:bg-[#E2E8F0] text-slate-700 text-xs font-bold transition cursor-pointer">
-                                🖨️ Cetak / PDF
-                            </button>
+                        <div class="text-[11px] text-slate-400">
+                            Deadline sesuai settingan guru • Tombol <strong>✅ Selesai</strong> otomatis terbuka setelah di-ACC Guru.
                         </div>
                     </div>
-
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div class="rounded-xl bg-[#F0FDF4] border border-[#DCFCE7] p-3">
-                            <div class="text-[10.5px] font-bold text-[#15803D]">Selesai (ACC)</div>
-                            <div class="text-lg font-extrabold font-mono text-[#15803D] mt-0.5">${m.doneCount}/${m.total} <span class="text-xs">(${m.pct}%)</span></div>
-                        </div>
-                        <div class="rounded-xl bg-[#E2F5F2]/70 border border-[#BBE9E2] p-3">
-                            <div class="text-[10.5px] font-bold text-[#0F766E]">Sudah Di-ACC Guru</div>
-                            <div class="text-lg font-extrabold font-mono text-[#0F766E] mt-0.5">${m.accCount}/${m.total}</div>
-                        </div>
-                        <div class="rounded-xl bg-[#F7FAFF] border border-[#CBE5FF] p-3">
-                            <div class="text-[10.5px] font-bold text-[#0082E6]">Menunggu ACC</div>
-                            <div class="text-lg font-extrabold font-mono text-[#0082E6] mt-0.5">${m.waitingAccCount}</div>
-                        </div>
-                        <div class="rounded-xl ${(m.revisiCount + m.lateCount) > 0 ? 'bg-[#FFF0F4] border-[#FECDD6]' : 'bg-[#FAFBFD] border-[#EDF1F7]'} border p-3">
-                            <div class="text-[10.5px] font-bold ${(m.revisiCount + m.lateCount) > 0 ? 'text-[#E11D48]' : 'text-slate-500'}">Revisi / Telat</div>
-                            <div class="text-lg font-extrabold font-mono ${(m.revisiCount + m.lateCount) > 0 ? 'text-[#E11D48]' : 'text-[#1E293B]'} mt-0.5">${m.revisiCount} rev • ${m.lateCount} telat</div>
-                        </div>
-                    </div>
-                </div>
-
-                ${readyBannerHtml}
-
-                <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="text-[11px] font-bold text-slate-400 mr-1">Skala Gantt:</span>
-                        <button type="button" onclick="${prefix}_setScale('weekly')"
-                            class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${scale === 'weekly' ? 'bg-[#0095FF] text-white shadow-xs' : 'bg-[#F3F6FB] text-slate-600 hover:bg-[#EAF4FF]'}">
-                            Mingguan (W1, W2…)
-                        </button>
-                        <button type="button" onclick="${prefix}_setScale('monthly')"
-                            class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${scale === 'monthly' ? 'bg-[#0095FF] text-white shadow-xs' : 'bg-[#F3F6FB] text-slate-600 hover:bg-[#EAF4FF]'}">
-                            Bulanan
-                        </button>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        ${viewMode === 'gantt' ? `
+                        <div class="inline-flex rounded-xl bg-[#F3F6FB] p-0.5 text-[11px] font-bold">
+                            <button type="button" onclick="${prefix}_setScale('weekly')" class="px-2.5 py-1.5 rounded-lg cursor-pointer ${scale === 'weekly' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Mingguan</button>
+                            <button type="button" onclick="${prefix}_setScale('monthly')" class="px-2.5 py-1.5 rounded-lg cursor-pointer ${scale === 'monthly' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Bulanan</button>
+                        </div>` : ''}
                         <select onchange="${prefix}_setStageFilter(this.value)"
-                            class="px-3 py-1.5 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-[#0095FF]">
+                            class="px-2.5 py-1.5 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-[11.5px] font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-[#0095FF]">
                             <option value="" ${!stageFilter ? 'selected' : ''}>Semua Tahap</option>
-                            <option value="Pre-Production" ${stageFilter === 'Pre-Production' ? 'selected' : ''}>Pre-Production</option>
+                            <option value="Pre-Production" ${stageFilter === 'Pre-Production' ? 'selected' : ''}>Pre-Prod</option>
                             <option value="Production" ${stageFilter === 'Production' ? 'selected' : ''}>Production</option>
-                            <option value="Post-Production" ${stageFilter === 'Post-Production' ? 'selected' : ''}>Post-Production</option>
+                            <option value="Post-Production" ${stageFilter === 'Post-Production' ? 'selected' : ''}>Post-Prod</option>
                         </select>
                         <div class="inline-flex rounded-xl bg-[#F3F6FB] p-0.5 text-[11px] font-bold">
-                            <button type="button" onclick="${prefix}_setViewMode('both')" class="px-2.5 py-1 rounded-lg cursor-pointer ${viewMode === 'both' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Semua</button>
-                            <button type="button" onclick="${prefix}_setViewMode('gantt')" class="px-2.5 py-1 rounded-lg cursor-pointer ${viewMode === 'gantt' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Gantt</button>
-                            <button type="button" onclick="${prefix}_setViewMode('cards')" class="px-2.5 py-1 rounded-lg cursor-pointer ${viewMode === 'cards' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Daftar</button>
+                            <button type="button" onclick="${prefix}_setViewMode('gantt')" class="px-2.5 py-1.5 rounded-lg cursor-pointer ${viewMode === 'gantt' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">📊 Gantt</button>
+                            <button type="button" onclick="${prefix}_setViewMode('list')" class="px-2.5 py-1.5 rounded-lg cursor-pointer ${viewMode === 'list' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">📋 Daftar</button>
                         </div>
+                        <button type="button" onclick="${prefix}_printPdf()" title="Cetak / Simpan PDF"
+                            class="w-8 h-8 rounded-xl bg-[#F3F6FB] hover:bg-[#E2E8F0] text-slate-600 text-xs font-bold flex items-center justify-center transition cursor-pointer">
+                            🖨️
+                        </button>
                     </div>
                 </div>
 
-                ${ganttHtml}
-                ${cardsHtml}
+                ${readyStripHtml}
+                ${mainBodyHtml}
             </div>`;
     }
 
@@ -5164,42 +5192,26 @@
             return;
         }
         el.classList.remove('hidden');
-        const nextRow = (rows || []).find((r) => !r.isStudentDone) || rows[0];
-        const nextDlText = nextRow?.dueYmd ? `DL ${formatShortDayMonth(nextRow.dueYmd)}` : '';
         el.innerHTML = `
             <div onclick="switchTab('timeline')"
-                class="bg-white border ${m.readyToTickCount > 0 ? 'border-[#86EFAC]' : (m.lateCount > 0 || m.revisiCount > 0 ? 'border-[#FECDD6]' : 'border-[#EDF1F7]')} hover:border-[#0095FF] rounded-2xl shadow-card hover:shadow-cardHover p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 cursor-pointer transition">
-                <div class="flex-1 min-w-0 space-y-2">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span class="px-2 py-0.5 rounded-full bg-[#EAF4FF] text-[#0082E6] text-[10px] font-extrabold uppercase tracking-wider">📅 Schedule Timeline</span>
-                        ${m.readyToTickCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10.5px] font-extrabold">🔓 ${m.readyToTickCount} Sudah ACC — Siap Klik Selesai!</span>` : ''}
-                        ${m.waitingAccCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#F7FAFF] border border-[#CBE5FF] text-[#0082E6] text-[10.5px] font-bold">📤 ${m.waitingAccCount} Menunggu ACC</span>` : ''}
-                        ${m.lateCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#E11D48] text-[10.5px] font-extrabold">🔴 ${m.lateCount} Telat</span>` : ''}
-                        ${m.revisiCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF6D6] text-[#B45309] text-[10.5px] font-extrabold">📝 ${m.revisiCount} Revisi</span>` : ''}
+                class="bg-white border ${m.readyToTickCount > 0 ? 'border-[#86EFAC]' : 'border-[#EDF1F7]'} hover:border-[#0095FF] rounded-2xl shadow-card px-4 py-3 flex flex-wrap items-center justify-between gap-3 cursor-pointer transition">
+                <div class="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
+                    <span class="text-xs font-extrabold text-[#1E293B] shrink-0">📅 Schedule Timeline</span>
+                    <div class="w-24 sm:w-32 h-1.5 rounded-full bg-[#F1F5F9] overflow-hidden shrink-0">
+                        <div class="h-full rounded-full" style="width:${m.pct}%;background:${m.pct === 100 ? '#16A34A' : '#0095FF'};"></div>
                     </div>
-                    <div class="flex flex-wrap items-baseline justify-between gap-2">
-                        <div class="text-sm font-extrabold text-[#1E293B]">
-                            Progres Timeline: <span class="font-mono text-[#15803D]">${m.doneCount}/${m.total} Selesai (ACC)</span>
-                            <span class="text-xs font-semibold text-slate-400">(${m.accCount} di-ACC guru)</span>
-                        </div>
-                        <span class="font-mono text-xs font-extrabold text-[#0082E6]">${m.pct}%</span>
-                    </div>
-                    <div class="w-full h-2 rounded-full bg-[#F1F5F9] overflow-hidden">
-                        <div class="h-full rounded-full transition-all duration-500" style="width:${m.pct}%;background:${m.pct === 100 ? '#16A34A' : '#0095FF'};"></div>
-                    </div>
-                    ${nextRow && !nextRow.isStudentDone ? `<div class="text-[11px] text-slate-500 truncate">Fokus terdekat: <strong class="text-[#1E293B]">${esc(nextRow.task.title)}</strong>${nextDlText ? ` (${esc(nextDlText)})` : ''} • ${esc(nextRow.stateLabel)}</div>` : '<div class="text-[11px] text-[#15803D] font-bold">🎉 Semua tugas di Schedule Timeline sudah tuntas &amp; di-ACC!</div>'}
+                    <span class="text-xs font-mono font-extrabold text-[#15803D]">${m.doneCount}/${m.total} Selesai</span>
+                    ${m.readyToTickCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10.5px] font-extrabold">🔓 ${m.readyToTickCount} siap klik Selesai</span>` : ''}
+                    ${m.lateCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#E11D48] text-[10.5px] font-bold">🔴 ${m.lateCount} Telat</span>` : ''}
                 </div>
-                <button type="button" onclick="event.stopPropagation(); switchTab('timeline')"
-                    class="px-4 py-2.5 rounded-xl bg-[#0095FF] hover:bg-[#0082E6] text-white text-xs font-extrabold shadow-blueGlow transition shrink-0 cursor-pointer">
-                    Buka Timeline →
-                </button>
+                <span class="text-xs font-extrabold text-[#0082E6] shrink-0">Buka →</span>
             </div>`;
     }
 
     function initStudentTimelineController({ containerId = 'studentTimelineContainer', dashCardId = 'studentDashTimelineCard', getStudent, getProjectTasks, getSubMap, getScheduleMap = null, getChecklistColsMap = null, getMyChecklistData = null, onAfterProjectMutation = null }) {
         let cachedAck = normalizeTimelineAck({});
         let loaded = false;
-        const uiState = { scale: 'weekly', stageFilter: '', viewMode: 'both' };
+        const uiState = { scale: 'weekly', stageFilter: '', viewMode: '' };
 
         const getRows = () => {
             const stu = getStudent();
@@ -5234,11 +5246,14 @@
         global.stuTl_setStageFilter = (st) => { uiState.stageFilter = st; render(); };
         global.stuTl_setViewMode = (vm) => { uiState.viewMode = vm; render(); };
         global.stuTl_printPdf = () => { printAccTimelinePdf(getStudent(), getRows()); };
+        global.stuTl_openDetail = (taskId) => {
+            const row = getRows().find((r) => r.task.id === taskId);
+            if (row) openTimelineTaskDetailModal(row, { prefix: 'stuTl', isStaff: false });
+        };
 
-        global.stuTl_setStudentStatus = async (taskId, nextStatus, btn) => {
+        global.stuTl_setStudentStatus = async (taskId, nextStatus, btn, closeModalAfter = false) => {
             const stu = getStudent();
             if (!stu?.id || !taskId) return;
-            // Siswa DILARANG mengubah status menjadi 'selesai' langsung!
             if (!['belum_mulai', 'sedang_dikerjakan', 'menunggu_review'].includes(nextStatus)) {
                 showToast('Tugas belum di-ACC guru sehingga belum bisa ditandai Selesai.');
                 return;
@@ -5266,6 +5281,7 @@
                 showToast(`Gagal memperbarui status: ${error.message}`);
                 return;
             }
+            if (closeModalAfter) document.getElementById('anitrackTimelineDetailModal')?.remove();
             if (nextStatus === 'menunggu_review' && typeof sendAniTrackPush === 'function') {
                 const tObj = (getProjectTasks() || []).find((x) => x.id === taskId);
                 sendAniTrackPush({ mode: 'student_submitted', task_title: tObj?.title || 'Tugas Project' });
@@ -5273,7 +5289,7 @@
             const msgMap = {
                 belum_mulai: 'Status diubah ke Belum Selesai.',
                 sedang_dikerjakan: 'Status diubah ke Sedang Dikerjakan ✓',
-                menunggu_review: 'Pengajuan ACC terkirim! Tombol Selesai akan terbuka setelah di-ACC Guru ✓'
+                menunggu_review: 'Pengajuan ACC terkirim! Tombol Selesai terbuka setelah di-ACC Guru ✓'
             };
             showToast(msgMap[nextStatus] || 'Status diperbarui ✓');
             if (typeof onAfterProjectMutation === 'function') await onAfterProjectMutation();
@@ -5295,7 +5311,7 @@
             cachedAck = nextAck;
             render();
             await saveStudentTimelineAck(stu.id, nextAck);
-            showToast(markDone ? '✅ Tugas berhasil ditandai Selesai di Schedule Timeline!' : 'Centang selesai dibatalkan.');
+            showToast(markDone ? '✅ Tugas ditandai Selesai di Schedule Timeline!' : 'Centang selesai dibatalkan.');
         };
 
         async function load() {
@@ -12791,7 +12807,7 @@
             await loadPendingPasswordResets();
         };
 
-        // ==================== SCHEDULE TIMELINE SISWA (MONITORING & ACC GURU/ADMIN) ====================
+        // ==================== SCHEDULE TIMELINE SISWA (RINGKAS & ACC 1-KLIK) ====================
         const staffTimelineState = {
             loaded: false,
             students: [],
@@ -12807,7 +12823,7 @@
             subconcFilter: '',
             statusFilter: '',
             search: '',
-            uiState: { scale: 'weekly', stageFilter: '', viewMode: 'both' }
+            uiState: { scale: 'weekly', stageFilter: '', viewMode: '' }
         };
 
         function getStaffSelectedStudentRows(stu) {
@@ -12831,12 +12847,18 @@
             if (!stu) return;
             printAccTimelinePdf(stu, getStaffSelectedStudentRows(stu));
         };
+        global.staffTl_openDetail = (taskId) => {
+            const stu = (staffTimelineState.students || []).find((s) => s.id === staffTimelineState.selectedStudentId);
+            if (!stu) return;
+            const row = getStaffSelectedStudentRows(stu).find((r) => r.task.id === taskId);
+            if (row) openTimelineTaskDetailModal(row, { prefix: 'staffTl', isStaff: true });
+        };
 
         global.staffTl_accTask = async (taskId, btn) => {
             const sid = staffTimelineState.selectedStudentId;
             if (!sid || !taskId) return;
             const prevTxt = btn ? btn.textContent : '';
-            if (btn) { btn.disabled = true; btn.textContent = 'Meng-ACC...'; }
+            if (btn) { btn.disabled = true; btn.textContent = '...'; }
             const nowIso = new Date().toISOString();
             const existing = staffTimelineState.subMapByStudent[sid]?.[taskId];
             const { error } = await supabase.from('project_submissions').upsert({
@@ -12868,7 +12890,7 @@
                 title: `✅ Di-ACC: ${taskObj?.title || 'Tugas Project'}`,
                 body: 'Tugas sudah di-ACC pembimbing! Buka menu Timeline untuk menandai tugas Selesai.'
             });
-            showToast('✅ Tugas di-ACC! Gembok tombol Selesai di akun siswa sudah terbuka.');
+            showToast('✅ Tugas di-ACC! Tombol Selesai di akun siswa sudah terbuka.');
             await Promise.all([loadStaffTimelines(), loadProjectTracker()]);
         };
 
@@ -12956,15 +12978,15 @@
                 if (stu) {
                     const rows = getStaffSelectedStudentRows(stu);
                     box.innerHTML = `
-                        <div class="space-y-4">
+                        <div class="space-y-3.5">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <button type="button" onclick="selectStaffTimelineStudent('')"
-                                    class="px-3.5 py-2 rounded-xl bg-white border border-[#E2E8F0] hover:border-[#0095FF] text-xs font-extrabold text-[#1E293B] hover:text-[#0082E6] shadow-2xs transition cursor-pointer">
-                                    ← Kembali ke Daftar Siswa
+                                    class="px-3 py-1.5 rounded-xl bg-white border border-[#E2E8F0] hover:border-[#0095FF] text-xs font-extrabold text-[#1E293B] hover:text-[#0082E6] transition cursor-pointer">
+                                    ← Daftar Siswa
                                 </button>
                                 <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                                    <span><strong>${esc(stu.full_name)}</strong> • ${esc(stu.class_name || '-')} • ${esc(stu.sub_concentration || 'Umum')}</span>
-                                    ${stu.project_drive_url ? `<a href="${esc(stu.project_drive_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-[#EAF4FF] text-[#0082E6] font-bold hover:underline">📁 Buka Drive Siswa</a>` : ''}
+                                    <span>${esc(stu.class_name || '-')} • ${esc(stu.sub_concentration || 'Umum')}</span>
+                                    ${stu.project_drive_url ? `<a href="${esc(stu.project_drive_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-[#EAF4FF] text-[#0082E6] font-bold hover:underline">📁 Drive Siswa</a>` : ''}
                                 </div>
                             </div>
                             ${renderAccTimelineWorkspaceHtml({
@@ -12998,6 +13020,7 @@
             const stuWithLate = enriched.filter((x) => x.m.lateCount > 0).length;
             const totalAccDone = enriched.reduce((sum, x) => sum + x.m.accCount, 0);
             const totalTasksAll = enriched.reduce((sum, x) => sum + x.m.total, 0);
+            const avgAccPct = totalTasksAll ? Math.round((totalAccDone / totalTasksAll) * 100) : 0;
 
             const classList = [...new Set(scopedStudents.map((s) => s.class_name).filter(Boolean))].sort();
             const q = String(staffTimelineState.search || '').trim().toLowerCase();
@@ -13021,104 +13044,88 @@
             });
 
             box.innerHTML = `
-                <div class="space-y-4">
-                    <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-5 space-y-4">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div>
-                                <h2 class="text-lg sm:text-xl font-extrabold text-[#1E293B]">📅 Schedule Timeline &amp; ACC Tugas Siswa</h2>
-                                <p class="text-xs text-slate-500 mt-0.5">Deadline mengikuti tugas project yang disetting guru. ACC tugas di sini atau di Project Tracker untuk membuka gembok tombol <strong>✅ Selesai</strong> siswa.</p>
+                <div class="space-y-3.5">
+                    <!-- Compact Header + Inline Summary Chips + Filters -->
+                    <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card p-4 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2.5">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h2 class="text-base sm:text-lg font-extrabold text-[#1E293B]">📅 Schedule Timeline Siswa</h2>
+                                <span class="px-2 py-0.5 rounded-full bg-[#F3F6FB] text-slate-600 text-[11px] font-bold">${totalStu} Siswa</span>
+                                <span class="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[11px] font-extrabold">${avgAccPct}% ACC</span>
+                                ${stuWithWaiting > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#EAF4FF] text-[#0082E6] text-[11px] font-extrabold">📤 ${stuWithWaiting} Minta ACC</span>` : ''}
+                                ${stuWithLate > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#E11D48] text-[11px] font-extrabold">🔴 ${stuWithLate} Telat</span>` : ''}
                             </div>
                             ${isMentorOnly ? `
-                            <div class="inline-flex rounded-xl bg-[#F3F6FB] p-1 text-xs font-bold shrink-0">
-                                <button type="button" onclick="setStaffTimelineFilter('scope', 'mine')" class="px-3 py-1.5 rounded-lg cursor-pointer ${staffTimelineState.scope === 'mine' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Bimbingan Saya</button>
-                                <button type="button" onclick="setStaffTimelineFilter('scope', 'all')" class="px-3 py-1.5 rounded-lg cursor-pointer ${staffTimelineState.scope === 'all' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Semua Siswa</button>
+                            <div class="inline-flex rounded-xl bg-[#F3F6FB] p-0.5 text-[11px] font-bold shrink-0">
+                                <button type="button" onclick="setStaffTimelineFilter('scope', 'mine')" class="px-2.5 py-1 rounded-lg cursor-pointer ${staffTimelineState.scope === 'mine' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Bimbingan Saya</button>
+                                <button type="button" onclick="setStaffTimelineFilter('scope', 'all')" class="px-2.5 py-1 rounded-lg cursor-pointer ${staffTimelineState.scope === 'all' ? 'bg-white text-[#0082E6] shadow-2xs' : 'text-slate-500'}">Semua</button>
                             </div>` : ''}
                         </div>
 
-                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                            <div class="rounded-xl bg-[#F7FAFF] border border-[#EDF1F7] p-3.5">
-                                <div class="text-[11px] font-bold text-slate-500">Total Siswa Dipantau</div>
-                                <div class="text-xl font-extrabold font-mono text-[#1E293B] mt-0.5">${totalStu}</div>
-                            </div>
-                            <div class="rounded-xl ${stuWithWaiting > 0 ? 'bg-[#EAF4FF] border-[#BAE6FD]' : 'bg-[#FAFBFD] border-[#EDF1F7]'} border p-3.5">
-                                <div class="text-[11px] font-bold ${stuWithWaiting > 0 ? 'text-[#0082E6]' : 'text-slate-500'}">Siswa Menunggu ACC</div>
-                                <div class="text-xl font-extrabold font-mono ${stuWithWaiting > 0 ? 'text-[#0082E6]' : 'text-[#1E293B]'} mt-0.5">${stuWithWaiting}</div>
-                            </div>
-                            <div class="rounded-xl ${stuWithLate > 0 ? 'bg-[#FFF0F4] border-[#FECDD6]' : 'bg-[#FAFBFD] border-[#EDF1F7]'} border p-3.5">
-                                <div class="text-[11px] font-bold ${stuWithLate > 0 ? 'text-[#E11D48]' : 'text-slate-500'}">Ada Tugas Telat DL</div>
-                                <div class="text-xl font-extrabold font-mono ${stuWithLate > 0 ? 'text-[#E11D48]' : 'text-[#1E293B]'} mt-0.5">${stuWithLate}</div>
-                            </div>
-                            <div class="rounded-xl bg-[#F0FDF4] border border-[#DCFCE7] p-3.5">
-                                <div class="text-[11px] font-bold text-[#15803D]">Total Tugas Di-ACC</div>
-                                <div class="text-xl font-extrabold font-mono text-[#15803D] mt-0.5">${totalAccDone}/${totalTasksAll}</div>
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                             <input type="text" value="${esc(staffTimelineState.search)}" oninput="setStaffTimelineFilter('search', this.value)"
-                                placeholder="Cari nama siswa atau kelas..."
-                                class="px-3.5 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
+                                placeholder="Cari nama siswa..."
+                                class="px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs text-[#1E293B] focus:bg-white focus:outline-none focus:border-[#0095FF]" />
                             <select onchange="setStaffTimelineFilter('classFilter', this.value)" class="px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-[#0095FF]">
                                 <option value="">Semua Kelas</option>
                                 ${classList.map((c) => `<option value="${esc(c)}" ${staffTimelineState.classFilter === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
                             </select>
                             <select onchange="setStaffTimelineFilter('subconcFilter', this.value)" class="px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-[#0095FF]">
-                                <option value="">Semua Sub-Konsentrasi</option>
+                                <option value="">Semua Subkon</option>
                                 ${SUBCONCS.map((sc) => `<option value="${esc(sc)}" ${staffTimelineState.subconcFilter === sc ? 'selected' : ''}>${esc(sc)}</option>`).join('')}
                             </select>
                             <select onchange="setStaffTimelineFilter('statusFilter', this.value)" class="px-3 py-2 bg-[#F7F9FC] border border-[#E2E8F0] rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-[#0095FF]">
                                 <option value="">Semua Status</option>
                                 <option value="waiting" ${staffTimelineState.statusFilter === 'waiting' ? 'selected' : ''}>📤 Ada Menunggu ACC</option>
                                 <option value="late" ${staffTimelineState.statusFilter === 'late' ? 'selected' : ''}>🔴 Ada Tugas Telat</option>
-                                <option value="revisi" ${staffTimelineState.statusFilter === 'revisi' ? 'selected' : ''}>⚠️ Ada Revisi</option>
+                                <option value="revisi" ${staffTimelineState.statusFilter === 'revisi' ? 'selected' : ''}>📝 Ada Revisi</option>
                                 <option value="done" ${staffTimelineState.statusFilter === 'done' ? 'selected' : ''}>✅ Semua Sudah ACC</option>
                             </select>
                         </div>
                     </div>
 
+                    <!-- Clean Scannable Rows Table (Replaces Bulky Cards) -->
                     ${filtered.length ? `
-                    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-                        ${filtered.map(({ student: s, m }, idx) => `
-                            <div onclick="selectStaffTimelineStudent('${esc(s.id)}')"
-                                class="bg-white border ${m.waitingAccCount > 0 ? 'border-[#BAE6FD]' : (m.lateCount > 0 ? 'border-[#FECDD6]' : 'border-[#EDF1F7]')} hover:border-[#0095FF] rounded-2xl shadow-card hover:shadow-cardHover p-4 space-y-3 cursor-pointer transition">
-                                <div class="flex items-start justify-between gap-2.5">
-                                    <div class="flex items-center gap-2.5 min-w-0">
-                                        <div class="w-10 h-10 rounded-full ${AVATAR_PALETTE[idx % AVATAR_PALETTE.length]} font-bold text-xs flex items-center justify-center shrink-0 overflow-hidden">
+                    <div class="bg-white border border-[#EDF1F7] rounded-2xl shadow-card overflow-hidden">
+                        <div class="hidden md:grid grid-cols-12 gap-3 px-4 py-2.5 bg-[#FAFBFD] border-b border-[#EDF1F7] text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400">
+                            <div class="col-span-4">Siswa</div>
+                            <div class="col-span-3">Progres ACC &amp; Selesai</div>
+                            <div class="col-span-3">Status</div>
+                            <div class="col-span-2 text-right">Timeline</div>
+                        </div>
+                        <div class="divide-y divide-[#F1F5F9]">
+                            ${filtered.map(({ student: s, m }, idx) => `
+                                <div onclick="selectStaffTimelineStudent('${esc(s.id)}')"
+                                    class="grid grid-cols-1 md:grid-cols-12 gap-2.5 md:gap-3 items-center px-4 py-2.5 hover:bg-[#F8FBFF] cursor-pointer transition">
+                                    <div class="md:col-span-4 flex items-center gap-2.5 min-w-0">
+                                        <div class="w-8 h-8 rounded-full ${AVATAR_PALETTE[idx % AVATAR_PALETTE.length]} font-bold text-[11px] flex items-center justify-center shrink-0 overflow-hidden">
                                             ${renderAvatarMarkup(s.avatar_url, s.full_name)}
                                         </div>
                                         <div class="min-w-0">
-                                            <div class="text-sm font-extrabold text-[#1E293B] truncate">${esc(s.full_name)}</div>
-                                            <div class="text-[11px] text-slate-500 truncate">${esc(s.class_name || '-')} • ${esc(s.sub_concentration || 'Umum')}</div>
+                                            <div class="text-xs sm:text-[13px] font-extrabold text-[#1E293B] truncate">${esc(s.full_name)}</div>
+                                            <div class="text-[11px] text-slate-400 truncate">${esc(s.class_name || '-')} • ${esc(s.sub_concentration || 'Umum')}</div>
                                         </div>
                                     </div>
-                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${m.accCount === m.total && m.total > 0 ? 'bg-[#DCFCE7] text-[#15803D]' : (m.waitingAccCount > 0 ? 'bg-[#EAF4FF] text-[#0082E6]' : 'bg-slate-100 text-slate-500')}">
-                                        ${m.accCount}/${m.total} ACC
-                                    </span>
-                                </div>
-
-                                <div class="space-y-1.5">
-                                    <div class="flex items-center justify-between text-[11px]">
-                                        <span class="font-semibold text-slate-500">Selesai dicentang: ${m.doneCount}/${m.total} • ACC: ${m.accPct}%</span>
-                                        <span class="font-mono font-extrabold text-[#1E293B]">${m.accPct}%</span>
+                                    <div class="md:col-span-3 flex items-center gap-2.5">
+                                        <div class="flex-1 max-w-[110px] h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                            <div class="h-full rounded-full" style="width:${m.accPct}%;background:${m.lateCount > 0 ? '#E11D48' : (m.accPct === 100 ? '#16A34A' : '#0095FF')};"></div>
+                                        </div>
+                                        <span class="text-[11px] font-mono font-bold text-slate-600 whitespace-nowrap">${m.accCount}/${m.total} ACC (${m.doneCount} ✓)</span>
                                     </div>
-                                    <div class="h-2 rounded-full bg-slate-100 overflow-hidden">
-                                        <div class="h-full rounded-full transition-all" style="width:${m.accPct}%;background:${m.lateCount > 0 ? '#E11D48' : (m.accPct === 100 ? '#16A34A' : '#0095FF')};"></div>
+                                    <div class="md:col-span-3 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                                        ${m.waitingAccCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#EAF4FF] text-[#0082E6] font-extrabold">📤 ${m.waitingAccCount} Minta ACC</span>` : ''}
+                                        ${m.lateCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF0F4] text-[#E11D48] font-extrabold">🔴 ${m.lateCount} Telat</span>` : ''}
+                                        ${m.revisiCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#FFF6D6] text-[#B45309] font-bold">📝 ${m.revisiCount} Revisi</span>` : ''}
+                                        ${!m.waitingAccCount && !m.lateCount && !m.revisiCount ? `<span class="text-slate-400">${m.accCount === m.total && m.total > 0 ? '✅ Tuntas' : 'Aman'}</span>` : ''}
                                     </div>
-                                </div>
-
-                                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F1F5F9] text-[10.5px]">
-                                    <div class="flex flex-wrap items-center gap-1.5">
-                                        ${m.waitingAccCount > 0 ? `<span class="px-2 py-0.5 rounded bg-[#EAF4FF] text-[#0082E6] font-extrabold">📤 ${m.waitingAccCount} Minta ACC</span>` : ''}
-                                        ${m.lateCount > 0 ? `<span class="px-2 py-0.5 rounded bg-[#FFF0F4] text-[#E11D48] font-extrabold">🔴 ${m.lateCount} Telat</span>` : ''}
-                                        ${m.revisiCount > 0 ? `<span class="px-2 py-0.5 rounded bg-[#FFF6D6] text-[#B45309] font-extrabold">📝 ${m.revisiCount} Revisi</span>` : ''}
-                                        ${!m.waitingAccCount && !m.lateCount && !m.revisiCount ? `<span class="text-slate-400">Aman</span>` : ''}
+                                    <div class="md:col-span-2 flex md:justify-end">
+                                        <span class="px-3 py-1 rounded-lg bg-[#EAF4FF] text-[#0082E6] text-[11px] font-extrabold">Buka →</span>
                                     </div>
-                                    <span class="font-extrabold text-[#0082E6]">Buka Timeline →</span>
-                                </div>
-                            </div>`).join('')}
+                                </div>`).join('')}
+                        </div>
                     </div>` : `
-                    <div class="bg-white border border-[#EDF1F7] rounded-2xl p-10 text-center text-xs text-slate-400">
-                        Tidak ada siswa yang sesuai dengan filter pencarian.
+                    <div class="bg-white border border-[#EDF1F7] rounded-2xl p-8 text-center text-xs text-slate-400">
+                        Tidak ada siswa yang sesuai dengan filter.
                     </div>`}
                 </div>`;
         }
